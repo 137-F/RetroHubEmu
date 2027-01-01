@@ -11,9 +11,19 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+struct ImFont;
+
 namespace retrohub {
+
+struct CoverTexture {
+    GLuint id = 0;
+    int width = 0;
+    int height = 0;
+    bool attempted = false;
+};
 
 class App {
 public:
@@ -24,6 +34,7 @@ public:
     int run();
 
 private:
+    void loadFonts();
     void applyTheme();
     void rescanLibrary();
     void setupAudio(double sampleRate);
@@ -36,7 +47,10 @@ private:
     void uploadVideoTexture();
     void renderVideoBackground(int winW, int winH);
     void renderUi(int winW, int winH);
+    void renderTopBar(float winW, float barH);
+    void renderSidebar(float width, float height);
     void renderLibraryTab();
+    void renderAllGamesView();
     void renderRetroAchievementsTab();
     void renderCoresTab();
     void renderCustomizeTab();
@@ -44,6 +58,8 @@ private:
     void renderLogTab();
     void renderToasts(int winW, double dt);
     void renderCompletionRing(float progress, float radius, const char* label);
+    GLuint getCoverTexture(const std::string& stem, int* outW = nullptr, int* outH = nullptr);
+    void releaseCoverTextures();
     void appendLog(const std::string& line);
     void saveConfigIfTokenChanged();
 
@@ -60,6 +76,14 @@ private:
     GLuint videoTexture_ = 0;
     unsigned texWidth_ = 0;
     unsigned texHeight_ = 0;
+    std::unordered_map<std::string, CoverTexture> coverCache_;
+
+    // Crisp bundled TTF fonts (Cinzel serif + Lato sans)
+    ImFont* fontBody_ = nullptr;
+    ImFont* fontBodyBold_ = nullptr;
+    ImFont* fontSmall_ = nullptr;
+    ImFont* fontBrand_ = nullptr;
+    ImFont* fontHero_ = nullptr;
 
     LibretroHost host_;
     RaClient ra_;
@@ -68,8 +92,11 @@ private:
     bool showMenu_ = true;
     bool paused_ = false;
     bool fullscreen_ = false;
+    bool showAllGames_ = false;
+    bool showOpenRomModal_ = false;
     bool raLoginSynced_ = false;
-    int activeTab_ = 0; // 0=Biblioteca, 1=RA, 2=Cores, 3=Personalizar, 4=Config, 5=Log
+    int activeTab_ = 0; // 0=Home/Biblioteca, 1=RA, 2=Cores, 3=Personalizar, 4=Config, 5=Log
+    int selectedGameIdx_ = 0;
     SystemId filterSystem_ = SystemId::Unknown;
     const SystemInfo* activeSystem_ = nullptr;
 

@@ -4,12 +4,16 @@
 #include <imgui_impl_opengl2.h>
 #include <imgui_impl_sdl2.h>
 
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 namespace retrohub {
 
@@ -27,6 +31,13 @@ constexpr const char* kThemePresetNames[] = {
 std::string toLowerCopy(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
+    });
+    return s;
+}
+
+std::string toUpperCopy(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+        return static_cast<char>(std::toupper(c));
     });
     return s;
 }
@@ -66,12 +77,18 @@ ImVec4 shiftColor(const ImVec4& c, float delta, float alpha = -1.0f) {
     );
 }
 
+ImU32 toU32(const ImVec4& c, float alphaOverride = -1.0f) {
+    ImVec4 tmp = c;
+    if (alphaOverride >= 0.0f) tmp.w = alphaOverride;
+    return ImGui::ColorConvertFloat4ToU32(tmp);
+}
+
 ImVec4 systemAccentColor(SystemId id) {
     switch (id) {
-        case SystemId::SNES: return ImVec4(0.65f, 0.48f, 0.96f, 1.0f); // Ametista / Lavanda
-        case SystemId::GBA:  return ImVec4(0.32f, 0.65f, 0.98f, 1.0f); // Safira / Cobalto
-        case SystemId::PS2:  return ImVec4(0.20f, 0.80f, 0.64f, 1.0f); // Esmeralda / Turquesa
-        case SystemId::N3DS: return ImVec4(0.92f, 0.39f, 0.49f, 1.0f); // Rubi / Coral
+        case SystemId::SNES: return ImVec4(0.66f, 0.50f, 0.96f, 1.0f); // Ametista
+        case SystemId::GBA:  return ImVec4(0.35f, 0.68f, 0.98f, 1.0f); // Safira
+        case SystemId::PS2:  return ImVec4(0.24f, 0.80f, 0.64f, 1.0f); // Esmeralda
+        case SystemId::N3DS: return ImVec4(0.92f, 0.41f, 0.52f, 1.0f); // Rubi Coral
         default:             return ImVec4(0.78f, 0.66f, 0.43f, 1.0f); // Champagne Gold
     }
 }
@@ -89,6 +106,138 @@ bool editHexColor(const char* label, std::string& hex) {
     return false;
 }
 
+std::filesystem::path findAssetPath(const std::string& relPath) {
+    std::error_code ec;
+    const std::filesystem::path local(relPath);
+    if (std::filesystem::is_regular_file(local, ec)) {
+        return local;
+    }
+    if (char* base = SDL_GetBasePath()) {
+        const std::filesystem::path besideExe = std::filesystem::path(base) / relPath;
+        SDL_free(base);
+        if (std::filesystem::is_regular_file(besideExe, ec)) {
+            return besideExe;
+        }
+    }
+    const std::filesystem::path parent = std::filesystem::path("..") / relPath;
+    if (std::filesystem::is_regular_file(parent, ec)) {
+        return parent;
+    }
+    return {};
+}
+
+std::string currentClockString() {
+    const std::time_t t = std::time(nullptr);
+    std::tm tmBuf{};
+#if defined(_WIN32)
+    localtime_s(&tmBuf, &t);
+#else
+    localtime_r(&t, &tmBuf);
+#endif
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d", tmBuf.tm_hour, tmBuf.tm_min);
+    return std::string(buf);
+}
+
+// --- Crisp Vector Icons (ImDrawList, zero pixelation) ---
+
+void drawSystemIcon(ImDrawList* draw, SystemId id, ImVec2 center, float size, ImU32 color) {
+    const float h = size * 0.5f;
+    const float t = 1.4f;
+    switch (id) {
+        case SystemId::SNES: {
+            // Classic rounded pill controller
+            draw->AddRect(ImVec2(center.x - h, center.y - h * 0.52f),
+                          ImVec2(center.x + h, center.y + h * 0.52f), color, h * 0.5f, 0, t);
+            // D-pad
+            draw->AddLine(ImVec2(center.x - h * 0.52f, center.y - h * 0.22f),
+                          ImVec2(center.x - h * 0.52f, center.y + h * 0.22f), color, t);
+            draw->AddLine(ImVec2(center.x - h * 0.74f, center.y),
+                          ImVec2(center.x - h * 0.30f, center.y), color, t);
+            // Buttons
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.42f, center.y - h * 0.16f), 1.4f, color);
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.62f, center.y), 1.4f, color);
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.42f, center.y + h * 0.16f), 1.4f, color);
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.22f, center.y), 1.4f, color);
+            break;
+        }
+        case SystemId::GBA: {
+            // Handheld wide body + screen
+            draw->AddRect(ImVec2(center.x - h, center.y - h * 0.48f),
+                          ImVec2(center.x + h, center.y + h * 0.48f), color, 4.0f, 0, t);
+            draw->AddRect(ImVec2(center.x - h * 0.42f, center.y - h * 0.30f),
+                          ImVec2(center.x + h * 0.42f, center.y + h * 0.30f), color, 1.5f, 0, t * 0.9f);
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.70f, center.y - h * 0.08f), 1.4f, color);
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.62f, center.y + h * 0.14f), 1.4f, color);
+            break;
+        }
+        case SystemId::PS2: {
+            // Dual-analog modern controller silhouette
+            draw->AddRect(ImVec2(center.x - h, center.y - h * 0.42f),
+                          ImVec2(center.x + h, center.y + h * 0.22f), color, 4.5f, 0, t);
+            draw->AddLine(ImVec2(center.x - h * 0.75f, center.y + h * 0.22f),
+                          ImVec2(center.x - h * 0.92f, center.y + h * 0.56f), color, t);
+            draw->AddLine(ImVec2(center.x + h * 0.75f, center.y + h * 0.22f),
+                          ImVec2(center.x + h * 0.92f, center.y + h * 0.56f), color, t);
+            draw->AddCircle(ImVec2(center.x - h * 0.30f, center.y + h * 0.06f), 2.1f, color, 12, t * 0.9f);
+            draw->AddCircle(ImVec2(center.x + h * 0.30f, center.y + h * 0.06f), 2.1f, color, 12, t * 0.9f);
+            break;
+        }
+        case SystemId::N3DS: {
+            // Dual-screen clamshell
+            draw->AddRect(ImVec2(center.x - h * 0.72f, center.y - h * 0.68f),
+                          ImVec2(center.x + h * 0.72f, center.y - h * 0.04f), color, 2.5f, 0, t);
+            draw->AddRect(ImVec2(center.x - h * 0.72f, center.y + h * 0.04f),
+                          ImVec2(center.x + h * 0.72f, center.y + h * 0.68f), color, 2.5f, 0, t);
+            draw->AddLine(ImVec2(center.x - h * 0.46f, center.y - h * 0.36f),
+                          ImVec2(center.x + h * 0.46f, center.y - h * 0.36f), color, t * 0.7f);
+            draw->AddRect(ImVec2(center.x - h * 0.32f, center.y + h * 0.20f),
+                          ImVec2(center.x + h * 0.32f, center.y + h * 0.52f), color, 1.0f, 0, t * 0.8f);
+            break;
+        }
+        default:
+            draw->AddCircle(center, h * 0.6f, color, 16, t);
+            break;
+    }
+}
+
+void drawTrophyIcon(ImDrawList* draw, ImVec2 center, float size, ImU32 color) {
+    const float h = size * 0.5f;
+    // Cup body
+    draw->AddRectFilled(ImVec2(center.x - h * 0.55f, center.y - h * 0.75f),
+                        ImVec2(center.x + h * 0.55f, center.y + h * 0.08f), color, 3.0f);
+    // Stem + base
+    draw->AddLine(ImVec2(center.x, center.y + h * 0.08f), ImVec2(center.x, center.y + h * 0.52f), color, 2.2f);
+    draw->AddRectFilled(ImVec2(center.x - h * 0.42f, center.y + h * 0.50f),
+                        ImVec2(center.x + h * 0.42f, center.y + h * 0.74f), color, 1.5f);
+    // Handles
+    draw->AddCircle(ImVec2(center.x - h * 0.62f, center.y - h * 0.35f), h * 0.28f, color, 12, 1.4f);
+    draw->AddCircle(ImVec2(center.x + h * 0.62f, center.y - h * 0.35f), h * 0.28f, color, 12, 1.4f);
+}
+
+void drawSearchIcon(ImDrawList* draw, ImVec2 center, float radius, ImU32 color) {
+    draw->AddCircle(ImVec2(center.x - 1.5f, center.y - 1.5f), radius, color, 16, 1.5f);
+    draw->AddLine(ImVec2(center.x + radius * 0.52f, center.y + radius * 0.52f),
+                  ImVec2(center.x + radius * 1.28f, center.y + radius * 1.28f), color, 1.7f);
+}
+
+void drawAvatarIcon(ImDrawList* draw, ImVec2 center, float radius, ImU32 ringColor, ImU32 iconColor) {
+    draw->AddCircle(center, radius, ringColor, 32, 1.6f);
+    draw->AddCircle(ImVec2(center.x, center.y - radius * 0.22f), radius * 0.30f, iconColor, 20, 1.5f);
+    draw->PathArcTo(ImVec2(center.x, center.y + radius * 0.62f), radius * 0.52f, 3.65f, 5.77f, 20);
+    draw->PathStroke(iconColor, false, 1.5f);
+}
+
+void drawPlayTriangle(ImDrawList* draw, ImVec2 center, float size, ImU32 color) {
+    const float h = size * 0.5f;
+    draw->AddTriangleFilled(
+        ImVec2(center.x - h * 0.55f, center.y - h * 0.72f),
+        ImVec2(center.x - h * 0.55f, center.y + h * 0.72f),
+        ImVec2(center.x + h * 0.72f, center.y),
+        color
+    );
+}
+
 } // namespace
 
 App::App(const std::filesystem::path& configPath, const std::filesystem::path& initialRom)
@@ -98,6 +247,7 @@ App::App(const std::filesystem::path& configPath, const std::filesystem::path& i
 
 App::~App() {
     stopGame();
+    releaseCoverTextures();
     closeAudio();
     if (controller_) {
         SDL_GameControllerClose(controller_);
@@ -123,6 +273,62 @@ App::~App() {
     SDL_Quit();
 }
 
+void App::releaseCoverTextures() {
+    for (auto& kv : coverCache_) {
+        if (kv.second.id != 0) {
+            glDeleteTextures(1, &kv.second.id);
+        }
+    }
+    coverCache_.clear();
+}
+
+GLuint App::getCoverTexture(const std::string& stem, int* outW, int* outH) {
+    auto it = coverCache_.find(stem);
+    if (it != coverCache_.end()) {
+        if (outW) *outW = it->second.width;
+        if (outH) *outH = it->second.height;
+        return it->second.id;
+    }
+
+    CoverTexture entry;
+    entry.attempted = true;
+
+    const std::vector<std::string> exts = {".png", ".jpg", ".jpeg", ".bmp"};
+    std::filesystem::path found;
+    std::error_code ec;
+    for (const auto& ext : exts) {
+        const auto p = std::filesystem::path("covers") / (stem + ext);
+        if (std::filesystem::is_regular_file(p, ec)) {
+            found = p;
+            break;
+        }
+    }
+
+    if (!found.empty()) {
+        int w = 0, h = 0, comp = 0;
+        unsigned char* data = stbi_load(found.string().c_str(), &w, &h, &comp, 4);
+        if (data) {
+            GLuint tex = 0;
+            glGenTextures(1, &tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+            stbi_image_free(data);
+            entry.id = tex;
+            entry.width = w;
+            entry.height = h;
+        }
+    }
+
+    coverCache_[stem] = entry;
+    if (outW) *outW = entry.width;
+    if (outH) *outH = entry.height;
+    return entry.id;
+}
+
 void App::appendLog(const std::string& line) {
     std::lock_guard<std::mutex> lock(logMutex_);
     logs_.push_back(line);
@@ -131,26 +337,65 @@ void App::appendLog(const std::string& line) {
     }
 }
 
+void App::loadFonts() {
+    ImGuiIO& io = ImGui::GetIO();
+    ImFontConfig cfg;
+    cfg.OversampleH = 3;
+    cfg.OversampleV = 2;
+    cfg.PixelSnapH = false;
+
+    const auto latoReg = findAssetPath("assets/fonts/Lato-Regular.ttf");
+    const auto latoBold = findAssetPath("assets/fonts/Lato-Bold.ttf");
+    const auto cinzel = findAssetPath("assets/fonts/Cinzel.ttf");
+
+    if (!latoReg.empty()) {
+        fontBody_ = io.Fonts->AddFontFromFileTTF(latoReg.string().c_str(), 15.5f, &cfg, io.Fonts->GetGlyphRangesDefault());
+        fontSmall_ = io.Fonts->AddFontFromFileTTF(latoReg.string().c_str(), 12.5f, &cfg, io.Fonts->GetGlyphRangesDefault());
+    }
+    if (!latoBold.empty()) {
+        fontBodyBold_ = io.Fonts->AddFontFromFileTTF(latoBold.string().c_str(), 15.5f, &cfg, io.Fonts->GetGlyphRangesDefault());
+    }
+    if (!cinzel.empty()) {
+        fontBrand_ = io.Fonts->AddFontFromFileTTF(cinzel.string().c_str(), 26.0f, &cfg, io.Fonts->GetGlyphRangesDefault());
+        fontHero_ = io.Fonts->AddFontFromFileTTF(cinzel.string().c_str(), 42.0f, &cfg, io.Fonts->GetGlyphRangesDefault());
+    }
+
+    if (!fontBody_) {
+        fontBody_ = io.Fonts->AddFontDefault();
+    }
+    if (!fontBodyBold_) fontBodyBold_ = fontBody_;
+    if (!fontSmall_) fontSmall_ = fontBody_;
+    if (!fontBrand_) fontBrand_ = fontBodyBold_;
+    if (!fontHero_) fontHero_ = fontBrand_;
+    io.FontDefault = fontBody_;
+}
+
 void App::applyTheme() {
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
     ImGuiIO& io = ImGui::GetIO();
 
     io.FontGlobalScale = std::clamp(config_.uiScale, 0.85f, 1.40f);
+    style.AntiAliasedLines = true;
+    style.AntiAliasedLinesUseTex = true;
+    style.AntiAliasedFill = true;
+    style.CurveTessellationTol = 0.65f;
+    style.CircleTessellationMaxError = 0.15f;
 
     const float r = std::clamp(config_.uiRounding, 0.0f, 16.0f);
-    style.WindowRounding = r;
-    style.FrameRounding = std::max(0.0f, r - 2.0f);
+    style.WindowRounding = 0.0f;
+    style.FrameRounding = std::max(4.0f, r * 0.7f);
     style.ChildRounding = r;
-    style.GrabRounding = std::max(0.0f, r - 2.0f);
-    style.TabRounding = std::max(0.0f, r - 2.0f);
+    style.GrabRounding = r;
+    style.TabRounding = std::max(4.0f, r * 0.7f);
     style.PopupRounding = r;
-    style.ScrollbarRounding = r;
-    style.WindowBorderSize = config_.borderThickness;
-    style.ChildBorderSize = config_.borderThickness;
-    style.FrameBorderSize = config_.borderThickness > 0.0f ? 0.5f : 0.0f;
-    style.WindowPadding = ImVec2(14, 12);
-    style.FramePadding = ImVec2(10, 6);
+    style.ScrollbarRounding = 8.0f;
+    style.ScrollbarSize = 8.0f;
+    style.WindowBorderSize = 0.0f;
+    style.ChildBorderSize = config_.borderThickness > 0.0f ? 1.0f : 0.0f;
+    style.FrameBorderSize = 1.0f;
+    style.WindowPadding = ImVec2(0, 0);
+    style.FramePadding = ImVec2(12, 8);
     style.ItemSpacing = ImVec2(10, 8);
 
     const ImVec4 bg = hexToColor(config_.colorBg, 1.0f);
@@ -158,8 +403,8 @@ void App::applyTheme() {
     const ImVec4 accent = hexToColor(config_.colorAccent, 1.0f);
     const ImVec4 secondary = hexToColor(config_.colorSecondary, 1.0f);
     const ImVec4 text = hexToColor(config_.colorText, 1.0f);
-    const ImVec4 textMuted = ImVec4(text.x * 0.72f, text.y * 0.70f, text.z * 0.66f, 0.82f);
-    const ImVec4 border = ImVec4(accent.x, accent.y, accent.z, 0.24f);
+    const ImVec4 textMuted = ImVec4(text.x * 0.60f, text.y * 0.58f, text.z * 0.55f, 0.90f);
+    const ImVec4 border = ImVec4(accent.x, accent.y, accent.z, 0.18f);
 
     ImVec4* colors = style.Colors;
     colors[ImGuiCol_Text] = text;
@@ -168,25 +413,21 @@ void App::applyTheme() {
     colors[ImGuiCol_ChildBg] = panel;
     colors[ImGuiCol_PopupBg] = shiftColor(panel, 0.02f, 0.98f);
     colors[ImGuiCol_Border] = border;
-    colors[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.30f);
+    colors[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    colors[ImGuiCol_FrameBg] = shiftColor(panel, 0.045f, 1.0f);
-    colors[ImGuiCol_FrameBgHovered] = shiftColor(panel, 0.085f, 1.0f);
-    colors[ImGuiCol_FrameBgActive] = shiftColor(panel, 0.11f, 1.0f);
+    colors[ImGuiCol_FrameBg] = shiftColor(panel, 0.025f, 0.95f);
+    colors[ImGuiCol_FrameBgHovered] = shiftColor(panel, 0.055f, 1.0f);
+    colors[ImGuiCol_FrameBgActive] = shiftColor(panel, 0.08f, 1.0f);
 
-    colors[ImGuiCol_TitleBg] = bg;
-    colors[ImGuiCol_TitleBgActive] = shiftColor(panel, 0.02f, 1.0f);
-    colors[ImGuiCol_MenuBarBg] = panel;
+    colors[ImGuiCol_Button] = ImVec4(accent.x, accent.y, accent.z, 0.18f);
+    colors[ImGuiCol_ButtonHovered] = ImVec4(accent.x, accent.y, accent.z, 0.34f);
+    colors[ImGuiCol_ButtonActive] = ImVec4(accent.x, accent.y, accent.z, 0.50f);
 
-    colors[ImGuiCol_Button] = ImVec4(accent.x, accent.y, accent.z, 0.22f);
-    colors[ImGuiCol_ButtonHovered] = ImVec4(accent.x, accent.y, accent.z, 0.40f);
-    colors[ImGuiCol_ButtonActive] = ImVec4(accent.x, accent.y, accent.z, 0.58f);
+    colors[ImGuiCol_Header] = ImVec4(accent.x, accent.y, accent.z, 0.16f);
+    colors[ImGuiCol_HeaderHovered] = ImVec4(accent.x, accent.y, accent.z, 0.28f);
+    colors[ImGuiCol_HeaderActive] = ImVec4(accent.x, accent.y, accent.z, 0.42f);
 
-    colors[ImGuiCol_Header] = ImVec4(accent.x, accent.y, accent.z, 0.20f);
-    colors[ImGuiCol_HeaderHovered] = ImVec4(accent.x, accent.y, accent.z, 0.34f);
-    colors[ImGuiCol_HeaderActive] = ImVec4(accent.x, accent.y, accent.z, 0.48f);
-
-    colors[ImGuiCol_Separator] = ImVec4(accent.x, accent.y, accent.z, 0.22f);
+    colors[ImGuiCol_Separator] = ImVec4(accent.x, accent.y, accent.z, 0.16f);
     colors[ImGuiCol_SeparatorHovered] = accent;
     colors[ImGuiCol_SeparatorActive] = accent;
 
@@ -194,16 +435,16 @@ void App::applyTheme() {
     colors[ImGuiCol_SliderGrab] = accent;
     colors[ImGuiCol_SliderGrabActive] = secondary;
 
-    colors[ImGuiCol_Tab] = shiftColor(panel, 0.03f, 0.95f);
-    colors[ImGuiCol_TabHovered] = ImVec4(accent.x, accent.y, accent.z, 0.38f);
-    colors[ImGuiCol_TabSelected] = ImVec4(accent.x, accent.y, accent.z, 0.52f);
+    colors[ImGuiCol_Tab] = shiftColor(panel, 0.02f, 0.95f);
+    colors[ImGuiCol_TabHovered] = ImVec4(accent.x, accent.y, accent.z, 0.34f);
+    colors[ImGuiCol_TabSelected] = ImVec4(accent.x, accent.y, accent.z, 0.48f);
 
     colors[ImGuiCol_PlotHistogram] = accent;
     colors[ImGuiCol_PlotHistogramHovered] = secondary;
-    colors[ImGuiCol_TableHeaderBg] = shiftColor(panel, 0.04f, 1.0f);
-    colors[ImGuiCol_TableBorderLight] = ImVec4(accent.x, accent.y, accent.z, 0.12f);
-    colors[ImGuiCol_TableBorderStrong] = ImVec4(accent.x, accent.y, accent.z, 0.26f);
-    colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.025f);
+    colors[ImGuiCol_TableHeaderBg] = shiftColor(panel, 0.03f, 1.0f);
+    colors[ImGuiCol_TableBorderLight] = ImVec4(accent.x, accent.y, accent.z, 0.10f);
+    colors[ImGuiCol_TableBorderStrong] = ImVec4(accent.x, accent.y, accent.z, 0.22f);
+    colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.018f);
 }
 
 bool App::init() {
@@ -217,15 +458,30 @@ bool App::init() {
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+    SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4);
 
     window_ = SDL_CreateWindow(
-        "RetroHubEmu - Obsidiana & Ouro | SNES | GBA | PS2 | 3DS",
+        "RetroHubEmu - Luxury Emulation Suite",
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         config_.windowWidth,
         config_.windowHeight,
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI
     );
+    if (!window_) {
+        // Fallback without MSAA if driver rejects it
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
+        window_ = SDL_CreateWindow(
+            "RetroHubEmu - Luxury Emulation Suite",
+            SDL_WINDOWPOS_CENTERED,
+            SDL_WINDOWPOS_CENTERED,
+            config_.windowWidth,
+            config_.windowHeight,
+            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI
+        );
+    }
     if (!window_) {
         std::fprintf(stderr, "SDL_CreateWindow erro: %s\n", SDL_GetError());
         return false;
@@ -243,6 +499,7 @@ bool App::init() {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    loadFonts();
     applyTheme();
 
     ImGui_ImplSDL2_InitForOpenGL(window_, glContext_);
@@ -250,12 +507,11 @@ bool App::init() {
 
     glGenTextures(1, &videoTexture_);
     glBindTexture(GL_TEXTURE_2D, videoTexture_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    // Populate UI buffers from config
     copyToBuf(raUserBuf_, sizeof(raUserBuf_), config_.raUsername);
     copyToBuf(raHostBuf_, sizeof(raHostBuf_), config_.raHost);
     copyToBuf(romsDirBuf_, sizeof(romsDirBuf_), config_.romsDir);
@@ -264,7 +520,6 @@ bool App::init() {
     copyToBuf(savesDirBuf_, sizeof(savesDirBuf_), config_.savesDir);
     lastSavedToken_ = config_.raToken;
 
-    // Ensure directories exist
     std::error_code ec;
     for (const auto& sys : getSupportedSystems()) {
         std::filesystem::create_directories(std::filesystem::path(config_.romsDir) / sys.romSubdir, ec);
@@ -272,8 +527,8 @@ bool App::init() {
     std::filesystem::create_directories(config_.coresDir, ec);
     std::filesystem::create_directories(config_.systemDir, ec);
     std::filesystem::create_directories(config_.savesDir, ec);
+    std::filesystem::create_directories("covers", ec);
 
-    // Wire libretro host
     host_.setDirectories(config_.systemDir, config_.savesDir);
     host_.setAudioCallback([this](const int16_t* data, size_t frames) {
         handleAudioSamples(data, frames);
@@ -285,7 +540,6 @@ bool App::init() {
         appendLog(line);
     });
 
-    // Wire RetroAchievements client
     ra_.setReadMemoryCallback([this](uint32_t address, uint8_t* buffer, uint32_t numBytes) {
         return host_.readMemory(address, buffer, numBytes);
     });
@@ -304,7 +558,7 @@ bool App::init() {
 
     updateController();
     rescanLibrary();
-    appendLog("RetroHubEmu iniciado. Tema: " + std::string(kThemePresetNames[std::clamp(config_.themePreset, 0, 5)]));
+    appendLog("RetroHubEmu iniciado — Luxury Emulation Suite.");
 
     if (!initialRom_.empty()) {
         launchGame(initialRom_);
@@ -315,6 +569,9 @@ bool App::init() {
 
 void App::rescanLibrary() {
     library_ = scanRomLibrary(config_.romsDir, SystemId::Unknown);
+    if (selectedGameIdx_ >= static_cast<int>(library_.size())) {
+        selectedGameIdx_ = 0;
+    }
 }
 
 void App::setupAudio(double sampleRate) {
@@ -379,10 +636,7 @@ void App::updateController() {
 }
 
 int16_t App::pollInputState(unsigned port, unsigned device, unsigned /*index*/, unsigned id) {
-    if (port != 0 || device != RETRO_DEVICE_JOYPAD) {
-        return 0;
-    }
-    if (showMenu_) {
+    if (port != 0 || device != RETRO_DEVICE_JOYPAD || showMenu_) {
         return 0;
     }
 
@@ -413,7 +667,7 @@ void App::launchGame(const std::filesystem::path& romPath) {
     lastError_.clear();
     const SystemInfo* sys = detectSystemForExtension(romPath);
     if (!sys) {
-        lastError_ = "Extensao de ROM nao reconhecida para SNES/GBA/PS2/3DS: " + romPath.extension().string();
+        lastError_ = "Extensao nao reconhecida para SNES/GBA/PS2/3DS: " + romPath.extension().string();
         appendLog(lastError_);
         ra_.pushToast("Erro ao abrir ROM", lastError_, 4.5, true);
         return;
@@ -421,7 +675,7 @@ void App::launchGame(const std::filesystem::path& romPath) {
 
     const auto corePath = findCoreBinary(*sys, config_.coresDir);
     if (corePath.empty()) {
-        lastError_ = "Core libretro ausente para " + sys->displayName + ". Coloque um core em " + config_.coresDir + "/ (" + sys->coreCandidates.front() + coreSharedLibExtension() + ").";
+        lastError_ = "Core ausente para " + sys->displayName + ". Coloque " + sys->coreCandidates.front() + coreSharedLibExtension() + " em " + config_.coresDir + "/.";
         appendLog(lastError_);
         ra_.pushToast("Core nao encontrado", sys->shortName + ": " + sys->coreCandidates.front() + coreSharedLibExtension(), 5.5, true);
         return;
@@ -554,141 +808,608 @@ void App::saveConfigIfTokenChanged() {
 void App::renderCompletionRing(float progress, float radius, const char* label) {
     progress = std::clamp(progress, 0.0f, 1.0f);
     const ImVec2 pos = ImGui::GetCursorScreenPos();
-    const ImVec2 center(pos.x + radius + 2.0f, pos.y + radius + 2.0f);
+    const ImVec2 center(pos.x + radius + 3.0f, pos.y + radius + 3.0f);
     ImDrawList* draw = ImGui::GetWindowDrawList();
 
     const ImVec4 accent = hexToColor(config_.colorAccent);
-    const ImVec4 track(accent.x, accent.y, accent.z, 0.16f);
-    const ImU32 colTrack = ImGui::ColorConvertFloat4ToU32(track);
-    const ImU32 colArc = ImGui::ColorConvertFloat4ToU32(accent);
-    const ImU32 colText = ImGui::ColorConvertFloat4ToU32(hexToColor(config_.colorText));
+    const ImU32 colTrack = toU32(accent, 0.16f);
+    const ImU32 colArc = toU32(accent, 1.0f);
+    const ImU32 colText = toU32(hexToColor(config_.colorText));
 
-    draw->AddCircle(center, radius, colTrack, 40, 4.0f);
+    draw->AddCircle(center, radius, colTrack, 48, 4.8f);
     if (progress > 0.001f) {
         const float start = -3.14159265f * 0.5f;
         const float end = start + progress * 2.0f * 3.14159265f;
-        draw->PathArcTo(center, radius, start, end, 40);
-        draw->PathStroke(colArc, false, 4.5f);
+        draw->PathArcTo(center, radius, start, end, 48);
+        draw->PathStroke(colArc, false, 5.2f);
     }
 
+    ImGui::PushFont(fontBodyBold_);
     const ImVec2 textSize = ImGui::CalcTextSize(label);
     draw->AddText(ImVec2(center.x - textSize.x * 0.5f, center.y - textSize.y * 0.5f), colText, label);
-    ImGui::Dummy(ImVec2((radius + 2.0f) * 2.0f, (radius + 2.0f) * 2.0f));
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2((radius + 3.0f) * 2.0f, (radius + 3.0f) * 2.0f));
 }
 
-void App::renderLibraryTab() {
+void App::renderTopBar(float winW, float barH) {
+    const ImVec4 bg = shiftColor(hexToColor(config_.colorBg), -0.01f, 1.0f);
     const ImVec4 accent = hexToColor(config_.colorAccent);
-    const ImVec4 secondary = hexToColor(config_.colorSecondary);
+    const ImVec4 text = hexToColor(config_.colorText);
+    const ImVec4 muted = ImVec4(text.x * 0.58f, text.y * 0.56f, text.z * 0.52f, 0.90f);
+    const ImVec4 success = hexToColor(config_.colorSuccess);
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    draw->AddRectFilled(origin, ImVec2(origin.x + winW, origin.y + barH), toU32(bg));
+    draw->AddLine(ImVec2(origin.x, origin.y + barH), ImVec2(origin.x + winW, origin.y + barH), toU32(accent, 0.20f), 1.0f);
+
+    // Left Brand (Cinzel Serif)
+    ImGui::SetCursorScreenPos(ImVec2(origin.x + 28.0f, origin.y + 12.0f));
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "RetroHubEmu");
+    ImGui::PopFont();
+
+    ImGui::SetCursorScreenPos(ImVec2(origin.x + 29.0f, origin.y + 42.0f));
+    ImGui::PushFont(fontSmall_);
+    ImGui::TextColored(ImVec4(accent.x, accent.y, accent.z, 0.68f), "MULTI-SYSTEM ARCHIVE  //  VIDA TRANQUILA");
+    ImGui::PopFont();
+
+    // Center Pill Search Bar
+    const float searchW = std::clamp(winW * 0.30f, 260.0f, 420.0f);
+    const float searchH = 38.0f;
+    const float searchX = origin.x + (winW - searchW) * 0.5f;
+    const float searchY = origin.y + (barH - searchH) * 0.5f;
+
+    draw->AddRectFilled(ImVec2(searchX, searchY), ImVec2(searchX + searchW, searchY + searchH),
+                        toU32(shiftColor(bg, 0.045f)), 19.0f);
+    draw->AddRect(ImVec2(searchX, searchY), ImVec2(searchX + searchW, searchY + searchH),
+                  toU32(accent, 0.22f), 19.0f, 0, 1.0f);
+    drawSearchIcon(draw, ImVec2(searchX + 18.0f, searchY + searchH * 0.5f), 5.5f, toU32(muted));
+
+    ImGui::SetCursorScreenPos(ImVec2(searchX + 34.0f, searchY + 3.0f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    ImGui::SetNextItemWidth(searchW - 48.0f);
+    if (ImGui::InputTextWithHint("##global_search", "Buscar biblioteca, sistemas, conquistas...", searchBuf_, sizeof(searchBuf_))) {
+        if (searchBuf_[0] != '\0') {
+            activeTab_ = 0;
+            showAllGames_ = true;
+        }
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    // Right Status + Clock + Avatar
+    const std::string statusStr = ra_.isLoggedIn()
+        ? ("ONLINE  \xC2\xB7  " + toUpperCopy(ra_.username()))
+        : "OFFLINE  \xC2\xB7  RETROACHIEVEMENTS";
+    const std::string clockStr = currentClockString();
+
+    const float avatarR = 16.0f;
+    const ImVec2 avatarCenter(origin.x + winW - 38.0f, origin.y + barH * 0.5f);
+    drawAvatarIcon(draw, avatarCenter, avatarR, toU32(accent, 0.85f), toU32(accent, 0.90f));
+
+    ImGui::SetCursorScreenPos(ImVec2(avatarCenter.x - avatarR, avatarCenter.y - avatarR));
+    if (ImGui::InvisibleButton("##avatar_btn", ImVec2(avatarR * 2.0f, avatarR * 2.0f))) {
+        activeTab_ = 1;
+    }
+
+    ImGui::PushFont(fontSmall_);
+    const float clockW = ImGui::CalcTextSize(clockStr.c_str()).x;
+    const float statusW = ImGui::CalcTextSize(statusStr.c_str()).x;
+    const float clockX = avatarCenter.x - avatarR - 18.0f - clockW;
+    const float statusX = clockX - 20.0f - statusW;
+
+    draw->AddText(ImVec2(clockX, origin.y + (barH - 13.0f) * 0.5f), toU32(text), clockStr.c_str());
+    draw->AddText(ImVec2(statusX, origin.y + (barH - 13.0f) * 0.5f), toU32(ra_.isLoggedIn() ? success : muted), statusStr.c_str());
+    if (ra_.isLoggedIn()) {
+        draw->AddCircleFilled(ImVec2(statusX - 10.0f, origin.y + barH * 0.5f), 3.2f, toU32(success));
+    }
+    ImGui::PopFont();
+
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + barH));
+}
+
+void App::renderSidebar(float width, float height) {
+    const ImVec4 bg = shiftColor(hexToColor(config_.colorBg), -0.005f, 1.0f);
+    const ImVec4 accent = hexToColor(config_.colorAccent);
+    const ImVec4 text = hexToColor(config_.colorText);
+    const ImVec4 muted = ImVec4(text.x * 0.55f, text.y * 0.53f, text.z * 0.50f, 0.90f);
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    draw->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), toU32(bg));
+    draw->AddLine(ImVec2(origin.x + width, origin.y), ImVec2(origin.x + width, origin.y + height), toU32(accent, 0.16f), 1.0f);
+
+    ImGui::BeginChild("sidebar_rail", ImVec2(width, height), false, ImGuiWindowFlags_NoBackground);
+
+    float y = 26.0f;
+    ImGui::SetCursorPos(ImVec2(24.0f, y));
+    ImGui::PushFont(fontSmall_);
+    ImGui::TextColored(muted, "SISTEMAS");
+    ImGui::PopFont();
+    y += 28.0f;
+
+    for (const auto& sys : getSupportedSystems()) {
+        const bool isSelected = (activeTab_ == 0 && filterSystem_ == sys.id && !showAllGames_);
+        const ImVec2 rowMin(origin.x, origin.y + y);
+        const ImVec2 rowMax(origin.x + width, origin.y + y + 54.0f);
+
+        ImGui::SetCursorPos(ImVec2(0.0f, y));
+        const std::string btnId = "##sys_row_" + sys.shortName;
+        const bool clicked = ImGui::InvisibleButton(btnId.c_str(), ImVec2(width, 54.0f));
+        const bool hovered = ImGui::IsItemHovered();
+
+        if (isSelected) {
+            draw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.12f));
+            draw->AddRectFilled(rowMin, ImVec2(rowMin.x + 3.0f, rowMax.y), toU32(accent, 1.0f));
+        } else if (hovered) {
+            draw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.055f));
+        }
+
+        const ImU32 iconCol = isSelected ? toU32(accent) : toU32(systemAccentColor(sys.id), 0.85f);
+        drawSystemIcon(draw, sys.id, ImVec2(rowMin.x + 34.0f, rowMin.y + 27.0f), 20.0f, iconCol);
+
+        ImGui::PushFont(fontBodyBold_);
+        draw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 11.0f),
+                      toU32(isSelected ? accent : text), sys.shortName.c_str());
+        ImGui::PopFont();
+
+        ImGui::PushFont(fontSmall_);
+        const bool coreOk = !findCoreBinary(sys, config_.coresDir).empty();
+        draw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 30.0f),
+                      toU32(coreOk ? hexToColor(config_.colorSuccess, 0.85f) : muted),
+                      sys.displayName.c_str());
+        ImGui::PopFont();
+
+        if (clicked) {
+            filterSystem_ = sys.id;
+            activeTab_ = 0;
+            showAllGames_ = false;
+            selectedGameIdx_ = 0;
+        }
+        y += 56.0f;
+    }
+
+    y += 14.0f;
+    draw->AddLine(ImVec2(origin.x + 22.0f, origin.y + y), ImVec2(origin.x + width - 22.0f, origin.y + y),
+                  toU32(accent, 0.16f), 1.0f);
+    y += 20.0f;
+
+    auto navLink = [&](const char* label, int tabIdx, bool allGamesFlag = false) {
+        const bool isActive = (tabIdx == 0) ? (activeTab_ == 0 && showAllGames_ == allGamesFlag && filterSystem_ == SystemId::Unknown) : (activeTab_ == tabIdx);
+        const ImVec2 rowMin(origin.x, origin.y + y);
+        const ImVec2 rowMax(origin.x + width, origin.y + y + 36.0f);
+
+        ImGui::SetCursorPos(ImVec2(0.0f, y));
+        if (ImGui::InvisibleButton(label, ImVec2(width, 36.0f))) {
+            activeTab_ = tabIdx;
+            if (tabIdx == 0) {
+                showAllGames_ = allGamesFlag;
+                if (allGamesFlag) filterSystem_ = SystemId::Unknown;
+            }
+        }
+        if (ImGui::IsItemHovered() && !isActive) {
+            draw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.04f));
+        }
+        if (isActive) {
+            draw->AddRectFilled(rowMin, ImVec2(rowMin.x + 3.0f, rowMax.y), toU32(accent, 0.90f));
+        }
+        ImGui::PushFont(fontSmall_);
+        draw->AddText(ImVec2(rowMin.x + 26.0f, rowMin.y + 11.0f),
+                      toU32(isActive ? accent : text, isActive ? 1.0f : 0.80f), label);
+        ImGui::PopFont();
+        y += 38.0f;
+    };
+
+    navLink("TODOS OS JOGOS", 0, true);
+    navLink("RETROACHIEVEMENTS", 1);
+    navLink("CORES & BIOS", 2);
+    navLink("PERSONALIZAR", 3);
+    navLink("CONFIGURACOES", 4);
+    navLink("LOG", 5);
+
+    if (host_.isGameLoaded()) {
+        y += 16.0f;
+        draw->AddLine(ImVec2(origin.x + 22.0f, origin.y + y), ImVec2(origin.x + width - 22.0f, origin.y + y),
+                      toU32(accent, 0.18f), 1.0f);
+        y += 16.0f;
+        ImGui::SetCursorPos(ImVec2(22.0f, y));
+        if (ImGui::Button("Continuar Jogo", ImVec2(width - 44.0f, 34.0f))) showMenu_ = false;
+        ImGui::SetCursorPosX(22.0f);
+        if (ImGui::Button(paused_ ? "Retomar" : "Pausar", ImVec2(width - 44.0f, 30.0f))) paused_ = !paused_;
+        ImGui::SetCursorPosX(22.0f);
+        if (ImGui::Button("Fechar Jogo", ImVec2(width - 44.0f, 30.0f))) stopGame();
+    }
+
+    ImGui::EndChild();
+}
+
+void App::renderAllGamesView() {
+    const ImVec4 accent = hexToColor(config_.colorAccent);
     const ImVec4 success = hexToColor(config_.colorSuccess);
     const ImVec4 warning = hexToColor(config_.colorWarning);
-    const ImVec4 danger = hexToColor(config_.colorDanger);
 
-    // Elegant header summary strip
-    int coresReady = 0;
-    for (const auto& sys : getSupportedSystems()) {
-        if (!findCoreBinary(sys, config_.coresDir).empty()) ++coresReady;
+    ImGui::SetCursorPos(ImVec2(32.0f, 22.0f));
+    ImGui::BeginChild("all_games_inner", ImVec2(ImGui::GetContentRegionAvail().x - 32.0f, ImGui::GetContentRegionAvail().y - 24.0f), false, ImGuiWindowFlags_NoBackground);
+
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "ARQUIVO COMPLETO");
+    ImGui::PopFont();
+    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 240.0f);
+    if (ImGui::Button("Voltar ao Destaque", ImVec2(130, 32))) {
+        showAllGames_ = false;
     }
-
-    ImGui::BeginChild("lib_header", ImVec2(0, 68), true);
-    ImGui::TextColored(accent, "COLECAO MULTI-SISTEMA");
-    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 190.0f);
-    if (ra_.isLoggedIn()) {
-        ImGui::TextColored(success, "RA Conectado (%u pts)", ra_.userScore());
-    } else {
-        ImGui::TextColored(warning, "RA Desconectado");
-    }
-
-    ImGui::Text("%zu jogos encontrados  |", library_.size());
     ImGui::SameLine();
-    ImGui::TextColored(coresReady == 4 ? success : warning, "%d/4 cores instalados", coresReady);
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
-    ImGui::TextColored(secondary, "Tema: %s", kThemePresetNames[std::clamp(config_.themePreset, 0, 5)]);
-    ImGui::EndChild();
-
-    ImGui::Spacing();
-
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 120.0f);
-    ImGui::InputTextWithHint("##search", "Buscar jogo na biblioteca...", searchBuf_, sizeof(searchBuf_));
-    ImGui::SameLine();
-    if (ImGui::Button("Atualizar", ImVec2(110, 0))) {
+    if (ImGui::Button("Atualizar", ImVec2(100, 32))) {
         rescanLibrary();
     }
 
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 120.0f);
+    ImGui::Spacing();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 130.0f);
     ImGui::InputTextWithHint("##customrom", "Abrir ROM diretamente (.sfc, .gba, .iso, .chd, .3ds, ...)", customRomBuf_, sizeof(customRomBuf_));
     ImGui::SameLine();
-    if (ImGui::Button("Abrir ROM", ImVec2(110, 0))) {
-        if (customRomBuf_[0] != '\0') {
-            launchGame(std::filesystem::path(customRomBuf_));
-        }
+    if (ImGui::Button("Abrir ROM", ImVec2(120, 0)) && customRomBuf_[0] != '\0') {
+        launchGame(std::filesystem::path(customRomBuf_));
     }
-
-    if (!lastError_.empty()) {
-        ImGui::TextColored(danger, "%s", lastError_.c_str());
-    }
-
+    ImGui::Spacing();
     ImGui::Separator();
 
     const std::string needle = toLowerCopy(searchBuf_);
-    int shown = 0;
-    const ImGuiTableFlags tFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
-                                   ImGuiTableFlags_ScrollY | (config_.compactTable ? ImGuiTableFlags_PadOuterX : ImGuiTableFlags_None);
-    if (ImGui::BeginTable("roms_table", 5, tFlags)) {
-        ImGui::TableSetupColumn("Sistema", ImGuiTableColumnFlags_WidthFixed, 86.0f);
+    if (ImGui::BeginTable("roms_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY)) {
+        ImGui::TableSetupColumn("Sistema", ImGuiTableColumnFlags_WidthFixed, 92.0f);
         ImGui::TableSetupColumn("Jogo", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Tamanho", ImGuiTableColumnFlags_WidthFixed, 90.0f);
-        ImGui::TableSetupColumn("Core", ImGuiTableColumnFlags_WidthFixed, 98.0f);
-        ImGui::TableSetupColumn("Acao", ImGuiTableColumnFlags_WidthFixed, 84.0f);
+        ImGui::TableSetupColumn("Tamanho", ImGuiTableColumnFlags_WidthFixed, 95.0f);
+        ImGui::TableSetupColumn("Core", ImGuiTableColumnFlags_WidthFixed, 100.0f);
+        ImGui::TableSetupColumn("Acao", ImGuiTableColumnFlags_WidthFixed, 90.0f);
         ImGui::TableHeadersRow();
 
         for (size_t i = 0; i < library_.size(); ++i) {
             const auto& entry = library_[i];
-            if (filterSystem_ != SystemId::Unknown && entry.system != filterSystem_) {
-                continue;
-            }
-            if (!needle.empty() && toLowerCopy(entry.title).find(needle) == std::string::npos) {
-                continue;
-            }
+            if (filterSystem_ != SystemId::Unknown && entry.system != filterSystem_) continue;
+            if (!needle.empty() && toLowerCopy(entry.title).find(needle) == std::string::npos) continue;
+
             const SystemInfo* sys = findSystemInfo(entry.system);
             const bool coreOk = sys && !findCoreBinary(*sys, config_.coresDir).empty();
-            const ImVec4 sysCol = systemAccentColor(entry.system);
 
-            ImGui::TableNextRow(0, config_.compactTable ? 22.0f : 32.0f);
+            ImGui::TableNextRow(0, 36.0f);
             ImGui::TableSetColumnIndex(0);
-            if (config_.showSystemBadges) {
-                ImGui::TextColored(sysCol, "● %s", sys ? sys->shortName.c_str() : "?");
-            } else {
-                ImGui::TextUnformatted(sys ? sys->shortName.c_str() : "?");
-            }
+            ImGui::TextColored(systemAccentColor(entry.system), "%s", sys ? sys->shortName.c_str() : "?");
             ImGui::TableSetColumnIndex(1);
             ImGui::TextUnformatted(entry.title.c_str());
             ImGui::TableSetColumnIndex(2);
             ImGui::TextDisabled("%s", formatFileSize(entry.sizeBytes).c_str());
             ImGui::TableSetColumnIndex(3);
-            if (coreOk) {
-                ImGui::TextColored(success, "Pronto");
-            } else {
-                ImGui::TextColored(warning, "Sem core");
-            }
+            ImGui::TextColored(coreOk ? success : warning, coreOk ? "Pronto" : "Sem core");
             ImGui::TableSetColumnIndex(4);
             ImGui::PushID(static_cast<int>(i));
             if (ImGui::Button("Jogar", ImVec2(-1, 0))) {
                 launchGame(entry.romPath);
             }
             ImGui::PopID();
-            ++shown;
         }
         ImGui::EndTable();
     }
 
-    if (shown == 0) {
+    ImGui::EndChild();
+}
+
+void App::renderLibraryTab() {
+    if (showAllGames_) {
+        renderAllGamesView();
+        return;
+    }
+
+    const ImVec4 bg = hexToColor(config_.colorBg);
+    const ImVec4 accent = hexToColor(config_.colorAccent);
+    const ImVec4 text = hexToColor(config_.colorText);
+    const ImVec4 muted = ImVec4(text.x * 0.56f, text.y * 0.54f, text.z * 0.52f, 0.90f);
+    const ImVec4 success = hexToColor(config_.colorSuccess);
+    const ImVec4 warning = hexToColor(config_.colorWarning);
+
+    // Build filtered game list
+    std::vector<const GameEntry*> visible;
+    for (const auto& entry : library_) {
+        if (filterSystem_ != SystemId::Unknown && entry.system != filterSystem_) continue;
+        visible.push_back(&entry);
+    }
+
+    const ImVec2 areaOrigin = ImGui::GetCursorScreenPos();
+    const float areaW = ImGui::GetContentRegionAvail().x;
+    const float areaH = ImGui::GetContentRegionAvail().y;
+    const float heroH = std::clamp(areaH * 0.58f, 300.0f, 460.0f);
+
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+
+    // Determine featured item (real ROM or elegant system showcase)
+    const bool hasGame = !visible.empty();
+    if (selectedGameIdx_ >= static_cast<int>(visible.size())) selectedGameIdx_ = 0;
+    const GameEntry* featured = hasGame ? visible[selectedGameIdx_] : nullptr;
+    const SystemInfo* featSys = featured
+        ? findSystemInfo(featured->system)
+        : (filterSystem_ != SystemId::Unknown ? findSystemInfo(filterSystem_) : findSystemInfo(SystemId::PS2));
+    if (!featSys) featSys = &getSupportedSystems().front();
+
+    const ImVec4 featSysCol = systemAccentColor(featSys->id);
+    const bool coreOk = !findCoreBinary(*featSys, config_.coresDir).empty();
+
+    // --- HERO BACKDROP (right side fading seamlessly into obsidian) ---
+    const float heroImgX = areaOrigin.x + areaW * 0.36f;
+    int coverW = 0, coverH = 0;
+    const GLuint heroTex = featured ? getCoverTexture(featured->title, &coverW, &coverH) : 0;
+
+    if (heroTex != 0) {
+        draw->AddImage(static_cast<ImTextureID>(heroTex),
+                       ImVec2(heroImgX, areaOrigin.y),
+                       ImVec2(areaOrigin.x + areaW, areaOrigin.y + heroH));
+    } else {
+        // Refined atmospheric obsidian-to-system-tint gradient + subtle architectural horizon
+        const ImU32 cLeft = toU32(bg, 1.0f);
+        const ImU32 cRight = toU32(ImVec4(
+            bg.x + featSysCol.x * 0.16f + accent.x * 0.05f,
+            bg.y + featSysCol.y * 0.15f + accent.y * 0.04f,
+            bg.z + featSysCol.z * 0.18f + accent.z * 0.04f,
+            1.0f));
+        draw->AddRectFilledMultiColor(ImVec2(areaOrigin.x, areaOrigin.y),
+                                      ImVec2(areaOrigin.x + areaW, areaOrigin.y + heroH),
+                                      cLeft, cRight, cRight, cLeft);
+        // Subtle elegant concentric arcs on the right side
+        const ImVec2 arcCenter(areaOrigin.x + areaW * 0.80f, areaOrigin.y + heroH * 0.50f);
+        draw->AddCircle(arcCenter, heroH * 0.62f, toU32(accent, 0.06f), 64, 1.2f);
+        draw->AddCircle(arcCenter, heroH * 0.44f, toU32(featSysCol, 0.08f), 64, 1.0f);
+        draw->AddCircle(arcCenter, heroH * 0.26f, toU32(accent, 0.10f), 64, 1.0f);
+        drawSystemIcon(draw, featSys->id, arcCenter, 72.0f, toU32(accent, 0.16f));
+    }
+
+    // Smooth horizontal fade mask from obsidian left -> transparent right
+    const ImU32 fadeSolid = toU32(bg, 1.0f);
+    const ImU32 fadeClear = toU32(bg, 0.0f);
+    draw->AddRectFilledMultiColor(ImVec2(areaOrigin.x, areaOrigin.y),
+                                  ImVec2(areaOrigin.x + areaW * 0.72f, areaOrigin.y + heroH),
+                                  fadeSolid, fadeClear, fadeClear, fadeSolid);
+    // Subtle bottom fade into divider
+    draw->AddRectFilledMultiColor(ImVec2(areaOrigin.x, areaOrigin.y + heroH - 90.0f),
+                                  ImVec2(areaOrigin.x + areaW, areaOrigin.y + heroH),
+                                  fadeClear, fadeClear, fadeSolid, fadeSolid);
+
+    // Hero Left Foreground Content
+    ImGui::SetCursorScreenPos(ImVec2(areaOrigin.x + 42.0f, areaOrigin.y + 42.0f));
+    ImGui::BeginGroup();
+
+    const std::string eyebrow = "DESTAQUE  \xC2\xB7  " + toUpperCopy(featSys->displayName);
+    ImGui::PushFont(fontSmall_);
+    ImGui::TextColored(accent, "%s", eyebrow.c_str());
+    ImGui::PopFont();
+
+    ImGui::Spacing();
+    const std::string heroTitle = featured
+        ? toUpperCopy(featured->title)
+        : toUpperCopy(featSys->displayName);
+    ImGui::PushFont(fontHero_);
+    ImGui::PushTextWrapPos(areaOrigin.x + areaW * 0.56f);
+    ImGui::TextColored(text, "%s", heroTitle.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::PopFont();
+
+    ImGui::Spacing();
+    ImGui::PushFont(fontSmall_);
+    if (featured) {
+        const std::string extUpper = toUpperCopy(featured->romPath.extension().string());
+        ImGui::TextColored(muted, "FORMATO: %s   \xC2\xB7   TAMANHO: %s   \xC2\xB7   CORE: %s",
+                           extUpper.c_str(), formatFileSize(featured->sizeBytes).c_str(),
+                           coreOk ? "PRONTO" : "AUSENTE");
+    } else {
+        ImGui::TextColored(muted, "PASTA: %s/%s/   \xC2\xB7   CORE: %s   \xC2\xB7   RA ID: %u",
+                           config_.romsDir.c_str(), featSys->romSubdir.c_str(),
+                           coreOk ? "INSTALADO" : "AUSENTE", featSys->rcSystemId);
+    }
+    ImGui::PopFont();
+
+    ImGui::Dummy(ImVec2(0, 18.0f));
+    ImGui::PushFont(fontSmall_);
+    ImGui::TextColored(muted, "PROGRESSO RETROACHIEVEMENTS");
+    ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, 4.0f));
+
+    // Golden Progress Ring + Trophy Count
+    float achPct = 0.0f;
+    size_t achDone = 0, achTotal = 0;
+    if (ra_.isGameLoaded()) {
+        const auto achs = ra_.getAchievements();
+        achTotal = achs.size();
+        for (const auto& a : achs) {
+            if (a.unlocked) ++achDone;
+        }
+        achPct = achTotal > 0 ? static_cast<float>(achDone) / static_cast<float>(achTotal) : 0.0f;
+    }
+    char pctText[16];
+    std::snprintf(pctText, sizeof(pctText), "%d%%", static_cast<int>(std::round(achPct * 100.0f)));
+    renderCompletionRing(achPct, 28.0f, pctText);
+
+    ImGui::SameLine(0, 18.0f);
+    ImGui::BeginGroup();
+    ImGui::Dummy(ImVec2(0, 6.0f));
+    ImGui::PushFont(fontBrand_);
+    char countBuf[32];
+    std::snprintf(countBuf, sizeof(countBuf), "%zu / %zu", achDone, achTotal);
+    ImGui::TextColored(text, "%s", countBuf);
+    ImGui::PopFont();
+    const ImVec2 trophyBase = ImGui::GetItemRectMax();
+    drawTrophyIcon(draw, ImVec2(trophyBase.x + 18.0f, trophyBase.y - 13.0f), 16.0f, toU32(accent));
+    ImGui::PushFont(fontSmall_);
+    ImGui::TextColored(muted, featSys->raOfficiallyActive ? "DESBLOQUEADAS" : "AGUARDANDO ROLLOUT RA");
+    ImGui::PopFont();
+    ImGui::EndGroup();
+
+    ImGui::Dummy(ImVec2(0, 22.0f));
+
+    // Solid Champagne Gold Pill "JOGAR" Button
+    const ImVec2 playPos = ImGui::GetCursorScreenPos();
+    const float playW = 138.0f, playH = 42.0f;
+    if (ImGui::InvisibleButton("##hero_play", ImVec2(playW, playH))) {
+        if (featured) {
+            launchGame(featured->romPath);
+        } else {
+            showAllGames_ = true;
+        }
+    }
+    const bool playHover = ImGui::IsItemHovered();
+    draw->AddRectFilled(playPos, ImVec2(playPos.x + playW, playPos.y + playH),
+                        toU32(playHover ? shiftColor(accent, 0.08f) : accent), playH * 0.5f);
+    drawPlayTriangle(draw, ImVec2(playPos.x + 34.0f, playPos.y + playH * 0.5f), 11.0f, toU32(bg));
+    ImGui::PushFont(fontBodyBold_);
+    draw->AddText(ImVec2(playPos.x + 50.0f, playPos.y + (playH - 16.0f) * 0.5f), toU32(bg),
+                  featured ? "JOGAR" : "ABRIR ROM");
+    ImGui::PopFont();
+
+    ImGui::SameLine(0, 14.0f);
+
+    // Outlined Ghost Pill "DETALHES" Button
+    const ImVec2 detPos = ImGui::GetCursorScreenPos();
+    const float detW = 132.0f, detH = 42.0f;
+    if (ImGui::InvisibleButton("##hero_details", ImVec2(detW, detH))) {
+        activeTab_ = featured ? 1 : 2;
+    }
+    const bool detHover = ImGui::IsItemHovered();
+    draw->AddRectFilled(detPos, ImVec2(detPos.x + detW, detPos.y + detH),
+                        toU32(accent, detHover ? 0.14f : 0.04f), detH * 0.5f);
+    draw->AddRect(detPos, ImVec2(detPos.x + detW, detPos.y + detH),
+                  toU32(accent, detHover ? 0.72f : 0.34f), detH * 0.5f, 0, 1.2f);
+    ImGui::PushFont(fontSmall_);
+    const char* detLabel = featured ? "CONQUISTAS" : "CORES & BIOS";
+    const ImVec2 detSz = ImGui::CalcTextSize(detLabel);
+    draw->AddText(ImVec2(detPos.x + (detW - detSz.x) * 0.5f, detPos.y + (detH - detSz.y) * 0.5f),
+                  toU32(text), detLabel);
+    ImGui::PopFont();
+
+    if (!lastError_.empty()) {
         ImGui::Spacing();
-        ImGui::TextColored(accent, "Sua galeria esta vazia.");
-        ImGui::TextWrapped("Coloque suas ROMs em '%s/snes', '%s/gba', '%s/ps2' e '%s/3ds' e clique em 'Atualizar'.",
-                           config_.romsDir.c_str(), config_.romsDir.c_str(),
-                           config_.romsDir.c_str(), config_.romsDir.c_str());
+        ImGui::TextColored(hexToColor(config_.colorDanger), "%s", lastError_.c_str());
+    }
+
+    ImGui::EndGroup();
+
+    // --- HAIRLINE DIVIDER ---
+    const float divY = areaOrigin.y + heroH;
+    draw->AddLine(ImVec2(areaOrigin.x, divY), ImVec2(areaOrigin.x + areaW, divY), toU32(accent, 0.16f), 1.0f);
+
+    // --- BOTTOM SECTION: CURATED ARCHIVE CARDS ---
+    ImGui::SetCursorScreenPos(ImVec2(areaOrigin.x + 36.0f, divY + 22.0f));
+    ImGui::PushFont(fontSmall_);
+    ImGui::TextColored(text, "ARQUIVO CURADO & JOGOS RECENTES");
+    ImGui::PopFont();
+
+    char viewAllBuf[48];
+    std::snprintf(viewAllBuf, sizeof(viewAllBuf), "VER TODOS (%zu)", library_.size());
+    ImGui::PushFont(fontSmall_);
+    const float vaW = ImGui::CalcTextSize(viewAllBuf).x;
+    ImGui::SetCursorScreenPos(ImVec2(areaOrigin.x + areaW - 36.0f - vaW, divY + 20.0f));
+    if (ImGui::InvisibleButton("##view_all", ImVec2(vaW + 8.0f, 20.0f))) {
+        showAllGames_ = true;
+    }
+    draw->AddText(ImVec2(areaOrigin.x + areaW - 36.0f - vaW, divY + 22.0f),
+                  toU32(ImGui::IsItemHovered() ? accent : muted), viewAllBuf);
+    ImGui::PopFont();
+
+    const float cardsTop = divY + 50.0f;
+    const float cardsAvailW = areaW - 72.0f;
+    const float cardsAvailH = std::max(145.0f, areaH - heroH - 72.0f);
+    const int maxCards = 6;
+    const float gap = 14.0f;
+    const float cardW = (cardsAvailW - gap * (maxCards - 1)) / static_cast<float>(maxCards);
+    const float cardH = std::min(cardsAvailH, 224.0f);
+
+    if (!visible.empty()) {
+        const int count = std::min(static_cast<int>(visible.size()), maxCards);
+        for (int i = 0; i < count; ++i) {
+            const GameEntry* g = visible[i];
+            const SystemInfo* s = findSystemInfo(g->system);
+            const ImVec4 sysCol = systemAccentColor(g->system);
+            const bool isSel = (i == selectedGameIdx_);
+            const ImVec2 cMin(areaOrigin.x + 36.0f + i * (cardW + gap), cardsTop);
+            const ImVec2 cMax(cMin.x + cardW, cMin.y + cardH);
+
+            ImGui::SetCursorScreenPos(cMin);
+            ImGui::PushID(i);
+            const bool clicked = ImGui::InvisibleButton("##card", ImVec2(cardW, cardH));
+            const bool hovered = ImGui::IsItemHovered();
+            const bool dblClicked = hovered && ImGui::IsMouseDoubleClicked(0);
+            ImGui::PopID();
+
+            if (clicked) selectedGameIdx_ = i;
+            if (dblClicked) launchGame(g->romPath);
+
+            // Card container
+            draw->AddRectFilled(cMin, cMax, toU32(shiftColor(bg, isSel ? 0.055f : 0.032f)), 10.0f);
+            draw->AddRect(cMin, cMax, toU32(accent, (isSel || hovered) ? 0.72f : 0.16f), 10.0f, 0, isSel ? 1.5f : 1.0f);
+
+            // Art thumbnail
+            const float artPad = 7.0f;
+            const float artH = cardH * 0.60f;
+            const ImVec2 aMin(cMin.x + artPad, cMin.y + artPad);
+            const ImVec2 aMax(cMax.x - artPad, cMin.y + artPad + artH);
+            const GLuint tex = getCoverTexture(g->title);
+            if (tex != 0) {
+                draw->AddImageRounded(static_cast<ImTextureID>(tex),
+                                      aMin, aMax, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 6.0f);
+            } else {
+                const ImU32 gTop = toU32(ImVec4(sysCol.x * 0.28f, sysCol.y * 0.26f, sysCol.z * 0.32f, 1.0f));
+                const ImU32 gBot = toU32(shiftColor(bg, 0.02f));
+                draw->AddRectFilledMultiColor(aMin, aMax, gTop, gTop, gBot, gBot);
+                drawSystemIcon(draw, g->system, ImVec2((aMin.x + aMax.x) * 0.5f, (aMin.y + aMax.y) * 0.5f),
+                               34.0f, toU32(accent, 0.52f));
+            }
+
+            // Title & metadata
+            ImGui::PushFont(fontSmall_);
+            const std::string shortTitle = toUpperCopy(g->title.size() > 22 ? g->title.substr(0, 20) + "..." : g->title);
+            draw->AddText(ImVec2(cMin.x + 12.0f, aMax.y + 10.0f), toU32(text), shortTitle.c_str());
+
+            const std::string meta = (s ? s->shortName : "?") + std::string("  \xC2\xB7  ") + formatFileSize(g->sizeBytes);
+            draw->AddText(ImVec2(cMin.x + 12.0f, cMax.y - 24.0f), toU32(muted), meta.c_str());
+            ImGui::PopFont();
+        }
+    } else {
+        // Show 4 elegant system placeholder cards when no ROMs are added yet
+        const auto& allSys = getSupportedSystems();
+        for (int i = 0; i < 4; ++i) {
+            const auto& sys = allSys[i];
+            const ImVec4 sysCol = systemAccentColor(sys.id);
+            const bool sysCoreOk = !findCoreBinary(sys, config_.coresDir).empty();
+            const float wideCardW = (cardsAvailW - gap * 3.0f) / 4.0f;
+            const ImVec2 cMin(areaOrigin.x + 36.0f + i * (wideCardW + gap), cardsTop);
+            const ImVec2 cMax(cMin.x + wideCardW, cMin.y + cardH);
+
+            ImGui::SetCursorScreenPos(cMin);
+            ImGui::PushID(100 + i);
+            const bool clicked = ImGui::InvisibleButton("##syscard", ImVec2(wideCardW, cardH));
+            const bool hovered = ImGui::IsItemHovered();
+            ImGui::PopID();
+            if (clicked) {
+                filterSystem_ = sys.id;
+            }
+
+            draw->AddRectFilled(cMin, cMax, toU32(shiftColor(bg, hovered ? 0.05f : 0.028f)), 10.0f);
+            draw->AddRect(cMin, cMax, toU32(accent, hovered ? 0.65f : 0.16f), 10.0f, 0, 1.0f);
+
+            const float artH = cardH * 0.56f;
+            const ImVec2 aMin(cMin.x + 8.0f, cMin.y + 8.0f);
+            const ImVec2 aMax(cMax.x - 8.0f, cMin.y + 8.0f + artH);
+            const ImU32 gTop = toU32(ImVec4(sysCol.x * 0.24f, sysCol.y * 0.22f, sysCol.z * 0.28f, 1.0f));
+            const ImU32 gBot = toU32(shiftColor(bg, 0.015f));
+            draw->AddRectFilledMultiColor(aMin, aMax, gTop, gTop, gBot, gBot);
+            drawSystemIcon(draw, sys.id, ImVec2((aMin.x + aMax.x) * 0.5f, (aMin.y + aMax.y) * 0.5f),
+                           36.0f, toU32(accent, 0.72f));
+
+            ImGui::PushFont(fontBodyBold_);
+            draw->AddText(ImVec2(cMin.x + 14.0f, aMax.y + 12.0f), toU32(text), toUpperCopy(sys.displayName).c_str());
+            ImGui::PopFont();
+
+            ImGui::PushFont(fontSmall_);
+            const std::string sub = "roms/" + sys.romSubdir + "/  \xC2\xB7  " + (sysCoreOk ? "CORE PRONTO" : "AGUARDANDO CORE");
+            draw->AddText(ImVec2(cMin.x + 14.0f, cMax.y - 26.0f), toU32(sysCoreOk ? success : warning), sub.c_str());
+            ImGui::PopFont();
+        }
     }
 }
 
@@ -698,13 +1419,19 @@ void App::renderRetroAchievementsTab() {
     const ImVec4 success = hexToColor(config_.colorSuccess);
     const ImVec4 warning = hexToColor(config_.colorWarning);
 
+    ImGui::SetCursorPos(ImVec2(36.0f, 26.0f));
+    ImGui::BeginChild("ra_inner", ImVec2(ImGui::GetContentRegionAvail().x - 36.0f, ImGui::GetContentRegionAvail().y - 28.0f), false, ImGuiWindowFlags_NoBackground);
+
+    ImGui::PushFont(fontBrand_);
     ImGui::TextColored(accent, "RETROACHIEVEMENTS");
-    ImGui::Text("Status: %s", ra_.statusText().c_str());
+    ImGui::PopFont();
+    ImGui::TextDisabled("Status: %s", ra_.statusText().c_str());
+    ImGui::Spacing();
 
     if (ImGui::Checkbox("Ativar RetroAchievements", &config_.raEnabled)) {
         config_.save(configPath_);
     }
-    ImGui::SameLine();
+    ImGui::SameLine(0, 24.0f);
     bool hardcore = ra_.isHardcoreEnabled();
     if (ImGui::Checkbox("Modo Hardcore", &hardcore)) {
         config_.raHardcore = hardcore;
@@ -712,14 +1439,18 @@ void App::renderRetroAchievementsTab() {
         config_.save(configPath_);
     }
 
+    ImGui::Spacing();
     ImGui::Separator();
+    ImGui::Spacing();
 
     if (!ra_.isLoggedIn()) {
         ImGui::Text("Entrar na sua conta RetroAchievements:");
+        ImGui::SetNextItemWidth(340.0f);
         ImGui::InputText("Usuario", raUserBuf_, sizeof(raUserBuf_));
+        ImGui::SetNextItemWidth(340.0f);
         ImGui::InputText("Senha", raPassBuf_, sizeof(raPassBuf_), ImGuiInputTextFlags_Password);
         ImGui::BeginDisabled(ra_.isLoginPending());
-        if (ImGui::Button(ra_.isLoginPending() ? "Conectando..." : "Entrar")) {
+        if (ImGui::Button(ra_.isLoginPending() ? "Conectando..." : "Entrar", ImVec2(140, 36))) {
             config_.raUsername = raUserBuf_;
             ra_.loginWithPassword(raUserBuf_, raPassBuf_);
             std::memset(raPassBuf_, 0, sizeof(raPassBuf_));
@@ -727,11 +1458,11 @@ void App::renderRetroAchievementsTab() {
         ImGui::EndDisabled();
         ImGui::TextDisabled("A senha nunca e gravada em disco; apenas o token de sessao e salvo em config.ini.");
     } else {
-        ImGui::TextColored(success, "● Conectado: %s", ra_.username().c_str());
+        ImGui::TextColored(success, "Conectado: %s", ra_.username().c_str());
         ImGui::SameLine();
-        ImGui::TextColored(accent, "| %u pontos", ra_.userScore());
-        ImGui::SameLine();
-        if (ImGui::Button("Sair")) {
+        ImGui::TextColored(accent, "  |  %u pontos", ra_.userScore());
+        ImGui::SameLine(0, 20.0f);
+        if (ImGui::Button("Sair", ImVec2(90, 30))) {
             ra_.logout();
             config_.raToken.clear();
             lastSavedToken_.clear();
@@ -739,7 +1470,9 @@ void App::renderRetroAchievementsTab() {
         }
     }
 
+    ImGui::Spacing();
     ImGui::Separator();
+    ImGui::Spacing();
 
     if (ra_.isGameLoaded()) {
         const auto achs = ra_.getAchievements();
@@ -751,11 +1484,13 @@ void App::renderRetroAchievementsTab() {
         char pctLabel[16];
         std::snprintf(pctLabel, sizeof(pctLabel), "%d%%", static_cast<int>(std::round(pct * 100.0f)));
 
-        renderCompletionRing(pct, 26.0f, pctLabel);
-        ImGui::SameLine();
+        renderCompletionRing(pct, 30.0f, pctLabel);
+        ImGui::SameLine(0, 18.0f);
         ImGui::BeginGroup();
-        ImGui::TextColored(accent, "%s", ra_.gameTitle().c_str());
-        ImGui::TextDisabled("ID %u  |  %zu/%zu conquistas desbloqueadas", ra_.gameId(), unlockedCount, achs.size());
+        ImGui::PushFont(fontBrand_);
+        ImGui::TextColored(accent, "%s", toUpperCopy(ra_.gameTitle()).c_str());
+        ImGui::PopFont();
+        ImGui::TextDisabled("ID %u  |  %zu / %zu conquistas desbloqueadas", ra_.gameId(), unlockedCount, achs.size());
         const std::string rp = ra_.richPresence();
         if (!rp.empty()) {
             ImGui::TextColored(secondary, "Rich Presence: %s", rp.c_str());
@@ -765,18 +1500,26 @@ void App::renderRetroAchievementsTab() {
         ImGui::Spacing();
         if (achs.empty()) {
             ImGui::TextDisabled("Este jogo nao possui conquistas listadas.");
-        } else if (ImGui::BeginChild("ach_list", ImVec2(0, 0), true)) {
+        } else if (ImGui::BeginChild("ach_list", ImVec2(0, 0), false)) {
             for (const auto& ach : achs) {
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+                ImGui::BeginChild(("ach_" + std::to_string(ach.id)).c_str(), ImVec2(0, ach.progress.empty() ? 64.0f : 86.0f), true);
+                ImGui::SetCursorPos(ImVec2(14.0f, 10.0f));
+                ImGui::PushFont(fontBodyBold_);
                 if (ach.unlocked) {
-                    ImGui::TextColored(success, "★ %s (%u pts)%s",
-                                       ach.title.c_str(), ach.points, ach.hardcoreUnlocked ? " [HARDCORE]" : "");
+                    ImGui::TextColored(success, "%s  (%u pts)%s", ach.title.c_str(), ach.points, ach.hardcoreUnlocked ? "  [HARDCORE]" : "");
                 } else {
-                    ImGui::TextColored(hexToColor(config_.colorText), "○ %s (%u pts)", ach.title.c_str(), ach.points);
+                    ImGui::Text("%s  (%u pts)", ach.title.c_str(), ach.points);
                 }
-                ImGui::TextDisabled("   %s", ach.description.c_str());
+                ImGui::PopFont();
+                ImGui::SetCursorPosX(14.0f);
+                ImGui::TextDisabled("%s", ach.description.c_str());
                 if (!ach.progress.empty()) {
-                    ImGui::ProgressBar(ach.measuredPercent / 100.0f, ImVec2(-1, 16), ach.progress.c_str());
+                    ImGui::SetCursorPosX(14.0f);
+                    ImGui::ProgressBar(ach.measuredPercent / 100.0f, ImVec2(ImGui::GetContentRegionAvail().x - 14.0f, 12.0f), ach.progress.c_str());
                 }
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
                 ImGui::Spacing();
             }
             ImGui::EndChild();
@@ -784,8 +1527,10 @@ void App::renderRetroAchievementsTab() {
     } else if (activeSystem_ && !activeSystem_->raOfficiallyActive) {
         ImGui::TextColored(warning, "%s", activeSystem_->raStatusNote.c_str());
     } else {
-        ImGui::TextDisabled("Carregue um jogo de SNES, GBA ou PS2 conectado ao RA para ver o anel de progresso e as conquistas.");
+        ImGui::TextDisabled("Carregue um jogo de SNES, GBA ou PS2 conectado ao RA para acompanhar o anel de progresso e as conquistas.");
     }
+
+    ImGui::EndChild();
 }
 
 void App::renderCoresTab() {
@@ -793,34 +1538,34 @@ void App::renderCoresTab() {
     const ImVec4 success = hexToColor(config_.colorSuccess);
     const ImVec4 warning = hexToColor(config_.colorWarning);
 
+    ImGui::SetCursorPos(ImVec2(36.0f, 26.0f));
+    ImGui::BeginChild("cores_inner", ImVec2(ImGui::GetContentRegionAvail().x - 36.0f, ImGui::GetContentRegionAvail().y - 28.0f), false, ImGuiWindowFlags_NoBackground);
+
+    ImGui::PushFont(fontBrand_);
     ImGui::TextColored(accent, "CORES LIBRETRO & BIOS");
-    ImGui::TextWrapped("Coloque os cores libretro (%s) dentro da pasta '%s/'.",
-                       coreSharedLibExtension().c_str(), config_.coresDir.c_str());
+    ImGui::PopFont();
+    ImGui::TextDisabled("Coloque os cores (%s) em '%s/'.", coreSharedLibExtension().c_str(), config_.coresDir.c_str());
     ImGui::Spacing();
 
-    if (ImGui::BeginTable("cores_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders)) {
-        ImGui::TableSetupColumn("Sistema", ImGuiTableColumnFlags_WidthFixed, 140.0f);
-        ImGui::TableSetupColumn("ID RA", ImGuiTableColumnFlags_WidthFixed, 55.0f);
-        ImGui::TableSetupColumn("Status Core", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+    if (ImGui::BeginTable("cores_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
+        ImGui::TableSetupColumn("Sistema", ImGuiTableColumnFlags_WidthFixed, 175.0f);
+        ImGui::TableSetupColumn("ID RA", ImGuiTableColumnFlags_WidthFixed, 60.0f);
+        ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 110.0f);
         ImGui::TableSetupColumn("Core esperado", ImGuiTableColumnFlags_WidthFixed, 210.0f);
-        ImGui::TableSetupColumn("Observacoes / RA", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Observacoes", ImGuiTableColumnFlags_WidthStretch);
         ImGui::TableHeadersRow();
 
         for (const auto& sys : getSupportedSystems()) {
             const auto found = findCoreBinary(sys, config_.coresDir);
-            ImGui::TableNextRow();
+            ImGui::TableNextRow(0, 44.0f);
             ImGui::TableSetColumnIndex(0);
-            ImGui::TextColored(systemAccentColor(sys.id), "● %s", sys.shortName.c_str());
+            ImGui::TextColored(systemAccentColor(sys.id), "%s", sys.shortName.c_str());
             ImGui::SameLine();
             ImGui::TextDisabled("(%s)", sys.displayName.c_str());
             ImGui::TableSetColumnIndex(1);
             ImGui::Text("%u", sys.rcSystemId);
             ImGui::TableSetColumnIndex(2);
-            if (!found.empty()) {
-                ImGui::TextColored(success, "Instalado");
-            } else {
-                ImGui::TextColored(warning, "Ausente");
-            }
+            ImGui::TextColored(!found.empty() ? success : warning, !found.empty() ? "Instalado" : "Ausente");
             ImGui::TableSetColumnIndex(3);
             if (!found.empty()) {
                 ImGui::TextUnformatted(found.filename().string().c_str());
@@ -830,15 +1575,14 @@ void App::renderCoresTab() {
             ImGui::TableSetColumnIndex(4);
             ImGui::TextWrapped("%s", sys.raStatusNote.c_str());
             if (sys.id == SystemId::PS2) {
-                if (hasPs2Bios(config_.systemDir)) {
-                    ImGui::TextColored(success, "BIOS PS2 detectada em system/.");
-                } else {
-                    ImGui::TextColored(warning, "%s", sys.biosHint.c_str());
-                }
+                ImGui::TextColored(hasPs2Bios(config_.systemDir) ? success : warning, "%s",
+                                   hasPs2Bios(config_.systemDir) ? "BIOS PS2 detectada em system/." : sys.biosHint.c_str());
             }
         }
         ImGui::EndTable();
     }
+
+    ImGui::EndChild();
 }
 
 void App::renderCustomizeTab() {
@@ -846,12 +1590,15 @@ void App::renderCustomizeTab() {
     const ImVec4 secondary = hexToColor(config_.colorSecondary);
     bool changed = false;
 
-    ImGui::TextColored(accent, "PERSONALIZACAO VISUAL & TEMAS");
-    ImGui::TextDisabled("Escolha uma paleta elegante ou ajuste cada cor, proporcao e opacidade em tempo real.");
+    ImGui::SetCursorPos(ImVec2(36.0f, 26.0f));
+    ImGui::BeginChild("custom_inner", ImVec2(ImGui::GetContentRegionAvail().x - 36.0f, ImGui::GetContentRegionAvail().y - 28.0f), false, ImGuiWindowFlags_NoBackground);
+
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "PERSONALIZACAO VISUAL");
+    ImGui::PopFont();
+    ImGui::TextDisabled("Alterne entre paletas sofisticadas ou ajuste cada cor e proporcao em tempo real.");
     ImGui::Spacing();
 
-    // Preset cards with color swatches
-    ImGui::Text("Temas Pre-definidos:");
     for (int i = 0; i < 5; ++i) {
         if (i > 0 && i != 3) ImGui::SameLine();
         AppConfig preview;
@@ -865,7 +1612,7 @@ void App::renderCustomizeTab() {
             ImGui::PushStyleColor(ImGuiCol_Border, pAccent);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 2.0f);
         }
-        if (ImGui::Button(kThemePresetNames[i], ImVec2(190, 38))) {
+        if (ImGui::Button(kThemePresetNames[i], ImVec2(196, 40))) {
             config_.applyThemePreset(i);
             changed = true;
         }
@@ -873,22 +1620,22 @@ void App::renderCustomizeTab() {
             ImGui::PopStyleVar();
             ImGui::PopStyleColor();
         }
-        // Small color swatch dots under label
         const ImVec2 rectMin = ImGui::GetItemRectMin();
         ImDrawList* draw = ImGui::GetWindowDrawList();
-        draw->AddCircleFilled(ImVec2(rectMin.x + 12, rectMin.y + 8), 4.0f, ImGui::ColorConvertFloat4ToU32(pAccent));
-        draw->AddCircleFilled(ImVec2(rectMin.x + 24, rectMin.y + 8), 4.0f, ImGui::ColorConvertFloat4ToU32(pSec));
+        draw->AddCircleFilled(ImVec2(rectMin.x + 12, rectMin.y + 8), 4.0f, toU32(pAccent));
+        draw->AddCircleFilled(ImVec2(rectMin.x + 24, rectMin.y + 8), 4.0f, toU32(pSec));
         ImGui::PopID();
     }
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextColored(secondary, "Cores Personalizadas (modo ao vivo):");
+    ImGui::Spacing();
+    ImGui::TextColored(secondary, "Cores Personalizadas:");
 
     if (ImGui::BeginTable("color_grid", 2, ImGuiTableFlags_None)) {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
-        if (editHexColor("Destaque Principal (Ouro/Accent)", config_.colorAccent)) { config_.themePreset = 5; changed = true; }
+        if (editHexColor("Destaque Principal (Ouro)", config_.colorAccent)) { config_.themePreset = 5; changed = true; }
         if (editHexColor("Fundo Principal (Obsidiana)", config_.colorBg)) { config_.themePreset = 5; changed = true; }
         if (editHexColor("Texto Principal (Marfim)", config_.colorText)) { config_.themePreset = 5; changed = true; }
         if (editHexColor("Alerta / Pendente", config_.colorWarning)) { config_.themePreset = 5; changed = true; }
@@ -903,59 +1650,59 @@ void App::renderCustomizeTab() {
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextColored(secondary, "Layout & Proporcoes:");
-    if (ImGui::SliderFloat("Escala da Interface", &config_.uiScale, 0.85f, 1.40f, "%.2fx")) changed = true;
-    if (ImGui::SliderFloat("Arredondamento de Bordas", &config_.uiRounding, 0.0f, 16.0f, "%.0f px")) changed = true;
-    if (ImGui::SliderFloat("Largura da Barra Lateral", &config_.sidebarWidth, 190.0f, 320.0f, "%.0f px")) changed = true;
-    if (ImGui::SliderFloat("Espessura de Linhas", &config_.borderThickness, 0.0f, 2.0f, "%.1f px")) changed = true;
-    if (ImGui::SliderFloat("Opacidade dos Paineis", &config_.panelOpacity, 0.70f, 1.00f, "%.2f")) changed = true;
-
-    ImGui::Checkbox("Mostrar badges coloridas dos sistemas", &config_.showSystemBadges);
-    ImGui::SameLine();
-    ImGui::Checkbox("Mostrar rodape de status", &config_.showStatusFooter);
-    ImGui::SameLine();
-    ImGui::Checkbox("Tabela compacta", &config_.compactTable);
+    ImGui::Spacing();
+    ImGui::TextColored(secondary, "Proporcoes & Acabamento:");
+    if (ImGui::SliderFloat("Escala da Interface", &config_.uiScale, 0.85f, 1.35f, "%.2fx")) changed = true;
+    if (ImGui::SliderFloat("Arredondamento", &config_.uiRounding, 0.0f, 16.0f, "%.0f px")) changed = true;
+    if (ImGui::SliderFloat("Largura da Barra Lateral", &config_.sidebarWidth, 200.0f, 300.0f, "%.0f px")) changed = true;
+    if (ImGui::SliderFloat("Opacidade dos Paineis", &config_.panelOpacity, 0.72f, 1.00f, "%.2f")) changed = true;
 
     ImGui::Spacing();
-    ImGui::Separator();
-    if (ImGui::Button("Salvar Tema no config.ini", ImVec2(210, 34))) {
+    if (ImGui::Button("Salvar Tema", ImVec2(170, 36))) {
         config_.save(configPath_);
         ra_.pushToast("Tema salvo", kThemePresetNames[std::clamp(config_.themePreset, 0, 5)], 3.0, false);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Restaurar Obsidiana & Ouro", ImVec2(220, 34))) {
+    if (ImGui::Button("Restaurar Obsidiana & Ouro", ImVec2(230, 36))) {
         config_.applyThemePreset(0);
         config_.uiScale = 1.0f;
         config_.uiRounding = 10.0f;
-        config_.sidebarWidth = 240.0f;
-        config_.borderThickness = 1.0f;
+        config_.sidebarWidth = 236.0f;
         config_.panelOpacity = 0.97f;
-        config_.showSystemBadges = true;
-        config_.showStatusFooter = true;
-        config_.compactTable = false;
         changed = true;
         config_.save(configPath_);
     }
 
-    if (changed) {
-        applyTheme();
-    }
+    if (changed) applyTheme();
+    ImGui::EndChild();
 }
 
 void App::renderSettingsTab() {
     const ImVec4 accent = hexToColor(config_.colorAccent);
-    ImGui::TextColored(accent, "CONFIGURACOES GERAIS");
+
+    ImGui::SetCursorPos(ImVec2(36.0f, 26.0f));
+    ImGui::BeginChild("settings_inner", ImVec2(ImGui::GetContentRegionAvail().x - 36.0f, ImGui::GetContentRegionAvail().y - 28.0f), false, ImGuiWindowFlags_NoBackground);
+
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "CONFIGURACOES");
+    ImGui::PopFont();
     ImGui::Spacing();
 
+    ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Pasta de ROMs", romsDirBuf_, sizeof(romsDirBuf_));
+    ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Pasta de Cores", coresDirBuf_, sizeof(coresDirBuf_));
+    ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Pasta System/BIOS", systemDirBuf_, sizeof(systemDirBuf_));
+    ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Pasta de Saves", savesDirBuf_, sizeof(savesDirBuf_));
+    ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Host RetroAchievements", raHostBuf_, sizeof(raHostBuf_));
     ImGui::Checkbox("Silenciar Audio", &config_.audioMuted);
     ImGui::Checkbox("Login automatico no RA", &config_.raAutoLogin);
 
-    if (ImGui::Button("Salvar configuracoes", ImVec2(190, 32))) {
+    ImGui::Spacing();
+    if (ImGui::Button("Salvar Configuracoes", ImVec2(200, 36))) {
         config_.romsDir = romsDirBuf_;
         config_.coresDir = coresDirBuf_;
         config_.systemDir = systemDirBuf_;
@@ -968,22 +1715,32 @@ void App::renderSettingsTab() {
         ra_.pushToast("Configuracoes salvas", configPath_.filename().string(), 3.0, false);
     }
 
+    ImGui::Spacing();
     ImGui::Separator();
-    ImGui::TextColored(accent, "Atalhos e Controles:");
-    ImGui::BulletText("F1 ou Esc: abrir/fechar menu");
-    ImGui::BulletText("F2: reiniciar jogo | F11: tela cheia");
+    ImGui::Spacing();
+    ImGui::TextColored(accent, "Atalhos & Controles:");
+    ImGui::BulletText("Capas personalizadas: coloque imagens .png/.jpg em covers/<nome_da_rom>.png");
+    ImGui::BulletText("F1 ou Esc: abrir/fechar menu   |   F2: reiniciar jogo   |   F11: tela cheia");
     ImGui::BulletText("Teclado: Setas/WASD = D-Pad | Z=B | X=A | C=X | V=Y | Q=L | E=R | Enter=Start | Backspace=Select");
-    ImGui::BulletText("Gamepad SDL: mapeamento automatico (Xbox/PlayStation/8BitDo)");
+    ImGui::BulletText("Gamepad SDL: mapeamento automatico (Xbox / PlayStation / 8BitDo)");
+
+    ImGui::EndChild();
 }
 
 void App::renderLogTab() {
     const ImVec4 accent = hexToColor(config_.colorAccent);
+    ImGui::SetCursorPos(ImVec2(36.0f, 26.0f));
+    ImGui::BeginChild("log_inner", ImVec2(ImGui::GetContentRegionAvail().x - 36.0f, ImGui::GetContentRegionAvail().y - 28.0f), false, ImGuiWindowFlags_NoBackground);
+
+    ImGui::PushFont(fontBrand_);
     ImGui::TextColored(accent, "LOG DE EVENTOS");
-    ImGui::SameLine();
-    if (ImGui::Button("Limpar log")) {
+    ImGui::PopFont();
+    ImGui::SameLine(0, 20.0f);
+    if (ImGui::Button("Limpar", ImVec2(90, 28))) {
         std::lock_guard<std::mutex> lock(logMutex_);
         logs_.clear();
     }
+    ImGui::Spacing();
     ImGui::Separator();
     if (ImGui::BeginChild("log_scroll", ImVec2(0, 0), true)) {
         std::lock_guard<std::mutex> lock(logMutex_);
@@ -995,83 +1752,32 @@ void App::renderLogTab() {
         }
     }
     ImGui::EndChild();
+    ImGui::EndChild();
 }
 
 void App::renderUi(int winW, int winH) {
-    const ImVec4 accent = hexToColor(config_.colorAccent);
-    const ImVec4 success = hexToColor(config_.colorSuccess);
-    const ImVec4 warning = hexToColor(config_.colorWarning);
-    const float footerHeight = config_.showStatusFooter ? 34.0f : 0.0f;
+    const float w = static_cast<float>(winW);
+    const float h = static_cast<float>(winH);
+    const float topBarH = 70.0f;
+    const float sidebarW = std::clamp(config_.sidebarWidth, 200.0f, 300.0f);
 
     ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(winW), static_cast<float>(winH)));
-    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+    ImGui::SetNextWindowSize(ImVec2(w, h));
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar |
+                                   ImGuiWindowFlags_NoScrollWithMouse;
 
     ImGui::Begin("RetroHubEmuMain", nullptr, flags);
 
-    // Sidebar
-    ImGui::BeginChild("sidebar", ImVec2(config_.sidebarWidth, -footerHeight - (footerHeight > 0.0f ? 6.0f : 0.0f)), true);
-    ImGui::TextColored(accent, "RETROHUBEMU");
-    ImGui::TextDisabled("Libretro + rcheevos");
-    ImGui::Separator();
+    renderTopBar(w, topBarH);
 
-    if (host_.isGameLoaded()) {
-        if (ImGui::Button("Continuar Jogo", ImVec2(-1, 34))) showMenu_ = false;
-        if (ImGui::Button(paused_ ? "Retomar Emulacao" : "Pausar Emulacao", ImVec2(-1, 0))) paused_ = !paused_;
-        if (ImGui::Button("Reiniciar Jogo", ImVec2(-1, 0))) {
-            host_.resetGame();
-            ra_.reset();
-        }
-        if (ImGui::Button("Fechar Jogo", ImVec2(-1, 0))) {
-            stopGame();
-        }
-        ImGui::Separator();
-    }
+    // Lower split: Sidebar | Main content
+    ImGui::SetCursorPos(ImVec2(0.0f, topBarH));
+    renderSidebar(sidebarW, h - topBarH);
 
-    ImGui::TextDisabled("SISTEMAS");
-    if (ImGui::Selectable("Todos os consoles", filterSystem_ == SystemId::Unknown)) {
-        filterSystem_ = SystemId::Unknown;
-        activeTab_ = 0;
-    }
-    for (const auto& sys : getSupportedSystems()) {
-        const bool ok = !findCoreBinary(sys, config_.coresDir).empty();
-        ImGui::PushStyleColor(ImGuiCol_Text, systemAccentColor(sys.id));
-        const std::string label = (config_.showSystemBadges ? "● " : "") + sys.shortName + (ok ? "  [OK]" : "  [--]");
-        if (ImGui::Selectable(label.c_str(), filterSystem_ == sys.id)) {
-            filterSystem_ = sys.id;
-            activeTab_ = 0;
-        }
-        ImGui::PopStyleColor();
-    }
-
-    ImGui::Separator();
-    ImGui::TextDisabled("NAVEGACAO");
-    auto navButton = [&](const char* label, int tabIndex) {
-        const bool active = (activeTab_ == tabIndex);
-        if (active) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(accent.x, accent.y, accent.z, 0.45f));
-        }
-        if (ImGui::Button(label, ImVec2(-1, 30))) {
-            activeTab_ = tabIndex;
-        }
-        if (active) {
-            ImGui::PopStyleColor();
-        }
-    };
-
-    navButton("Biblioteca", 0);
-    navButton("RetroAchievements", 1);
-    navButton("Cores & BIOS", 2);
-    navButton("Personalizar", 3);
-    navButton("Configuracoes", 4);
-    navButton("Log", 5);
-
-    ImGui::EndChild();
-
-    ImGui::SameLine();
-
-    // Main panel
-    ImGui::BeginChild("content", ImVec2(0, -footerHeight - (footerHeight > 0.0f ? 6.0f : 0.0f)), true);
+    ImGui::SetCursorPos(ImVec2(sidebarW, topBarH));
+    ImGui::BeginChild("main_stage", ImVec2(w - sidebarW, h - topBarH), false,
+                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     if (activeTab_ == 0) renderLibraryTab();
     else if (activeTab_ == 1) renderRetroAchievementsTab();
     else if (activeTab_ == 2) renderCoresTab();
@@ -1079,22 +1785,6 @@ void App::renderUi(int winW, int winH) {
     else if (activeTab_ == 4) renderSettingsTab();
     else renderLogTab();
     ImGui::EndChild();
-
-    // Bottom Status Footer
-    if (config_.showStatusFooter) {
-        ImGui::BeginChild("footer", ImVec2(0, footerHeight), true, ImGuiWindowFlags_NoScrollbar);
-        if (ra_.isLoggedIn()) {
-            ImGui::TextColored(success, "● %s", ra_.username().c_str());
-            ImGui::SameLine();
-            ImGui::TextColored(accent, "(%u pts)", ra_.userScore());
-        } else {
-            ImGui::TextColored(warning, "○ RA offline");
-        }
-        ImGui::SameLine();
-        ImGui::TextDisabled("|  %s  |  F1: Menu  |  F2: Reset  |  F11: Tela cheia",
-                            ra_.isHardcoreEnabled() ? "HARDCORE" : "Softcore");
-        ImGui::EndChild();
-    }
 
     ImGui::End();
 }
@@ -1105,7 +1795,7 @@ void App::renderToasts(int winW, double dt) {
         activeToasts_.push_back(std::move(t));
     }
 
-    float yOffset = 16.0f;
+    float yOffset = 82.0f;
     for (auto it = activeToasts_.begin(); it != activeToasts_.end();) {
         it->remainingSeconds -= dt;
         if (it->remainingSeconds <= 0.0) {
@@ -1113,29 +1803,35 @@ void App::renderToasts(int winW, double dt) {
             continue;
         }
 
-        const float width = 350.0f;
-        ImGui::SetNextWindowPos(ImVec2(static_cast<float>(winW) - width - 16.0f, yOffset), ImGuiCond_Always);
+        const float width = 340.0f;
+        ImGui::SetNextWindowPos(ImVec2(static_cast<float>(winW) - width - 22.0f, yOffset), ImGuiCond_Always);
         ImGui::SetNextWindowSize(ImVec2(width, 0));
         ImGui::SetNextWindowBgAlpha(0.95f);
 
         const std::string winId = "##toast_" + std::to_string(reinterpret_cast<uintptr_t>(&(*it)));
         const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                                        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 10));
         if (ImGui::Begin(winId.c_str(), nullptr, flags)) {
             const ImVec4 stripeCol = it->isError ? hexToColor(config_.colorDanger) : hexToColor(config_.colorAccent);
             const ImVec2 pMin = ImGui::GetWindowPos();
-            const ImVec2 pMax(pMin.x + 5.0f, pMin.y + ImGui::GetWindowHeight());
-            ImGui::GetWindowDrawList()->AddRectFilled(pMin, pMax, ImGui::ColorConvertFloat4ToU32(stripeCol), 2.0f);
+            const ImVec2 pMax(pMin.x + 4.0f, pMin.y + ImGui::GetWindowHeight());
+            ImGui::GetWindowDrawList()->AddRectFilled(pMin, pMax, toU32(stripeCol), 2.0f);
 
-            ImGui::Indent(8.0f);
+            ImGui::Indent(6.0f);
+            ImGui::PushFont(fontBodyBold_);
             ImGui::TextColored(stripeCol, "%s", it->title.c_str());
+            ImGui::PopFont();
             if (!it->subtitle.empty()) {
+                ImGui::PushFont(fontSmall_);
                 ImGui::TextWrapped("%s", it->subtitle.c_str());
+                ImGui::PopFont();
             }
-            ImGui::Unindent(8.0f);
+            ImGui::Unindent(6.0f);
             yOffset += ImGui::GetWindowHeight() + 10.0f;
         }
         ImGui::End();
+        ImGui::PopStyleVar();
         ++it;
     }
 }
