@@ -34,7 +34,7 @@ Write-Host "Compilando RetroHubEmu.exe (Release)..." -ForegroundColor Yellow
 cmake --build build-win --config Release
 
 Write-Host "Empacotando saida em dist-win\..." -ForegroundColor Yellow
-New-Item -ItemType Directory -Force -Path "dist-win", "dist-win\cores", "dist-win\system", "dist-win\saves", "dist-win\covers", "dist-win\roms\snes", "dist-win\roms\gba", "dist-win\roms\ps2", "dist-win\roms\3ds" | Out-Null
+New-Item -ItemType Directory -Force -Path "dist-win", "dist-win\cores", "dist-win\system", "dist-win\saves", "dist-win\covers", "dist-win\emulators\rpcs3", "dist-win\roms\snes", "dist-win\roms\gba", "dist-win\roms\ps2", "dist-win\roms\3ds", "dist-win\roms\ps3" | Out-Null
 Copy-Item "build-win\Release\RetroHubEmu.exe" "dist-win\" -Force
 Get-ChildItem "build-win\Release\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination "dist-win\" -Force
 Copy-Item "assets" "dist-win\assets" -Recurse -Force

@@ -13,6 +13,7 @@ enum class SystemId {
     GBA,
     PS2,
     N3DS,
+    PS3,
 };
 
 struct SystemInfo {
@@ -20,14 +21,15 @@ struct SystemInfo {
     std::string shortName;          // e.g. "SNES"
     std::string displayName;        // e.g. "Super Nintendo"
     std::string romSubdir;          // e.g. "snes"
-    uint32_t rcSystemId = 0;        // RC_SYSTEM_* from rcheevos
+    uint32_t rcSystemId = 0;        // RC_SYSTEM_* from rcheevos (0 if external/unsupported)
     bool raOfficiallyActive = true; // Whether live RA sets are rolled out
     std::string raStatusNote;       // Human-readable RA status note (PT-BR)
     std::vector<std::string> extensions;     // lowercase including dot
-    std::vector<std::string> coreCandidates; // base filenames without extension
+    std::vector<std::string> coreCandidates; // libretro base filenames or external exe names
     bool requiresBios = false;
     std::string biosHint;
     bool prefersHwRender = false;
+    bool isExternalLauncher = false; // True for standalone emulators like RPCS3 (PS3)
 };
 
 struct GameEntry {
@@ -41,7 +43,11 @@ const std::vector<SystemInfo>& getSupportedSystems();
 const SystemInfo* findSystemInfo(SystemId id);
 const SystemInfo* detectSystemForExtension(const std::filesystem::path& romPath);
 std::string coreSharedLibExtension();
+std::string executableExtension();
 std::filesystem::path findCoreBinary(const SystemInfo& sys, const std::filesystem::path& coresDir);
+std::filesystem::path findExternalEmulator(const SystemInfo& sys,
+                                           const std::string& configuredPath,
+                                           const std::filesystem::path& emulatorsDir);
 std::vector<GameEntry> scanRomLibrary(const std::filesystem::path& romsRoot, SystemId filter = SystemId::Unknown);
 bool hasPs2Bios(const std::filesystem::path& systemDir);
 std::string formatFileSize(uintmax_t bytes);

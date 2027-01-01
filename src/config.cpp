@@ -139,6 +139,9 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "cores_dir" && !value.empty()) cfg.coresDir = value;
         else if (key == "system_dir" && !value.empty()) cfg.systemDir = value;
         else if (key == "saves_dir" && !value.empty()) cfg.savesDir = value;
+        else if (key == "emulators_dir" && !value.empty()) cfg.emulatorsDir = value;
+        else if (key == "rpcs3_path") cfg.rpcs3Path = value;
+        else if (key == "rpcs3_no_gui") cfg.rpcs3NoGui = parseBool(value, cfg.rpcs3NoGui);
         else if (key == "audio_muted") cfg.audioMuted = parseBool(value, cfg.audioMuted);
         else if (key == "window_width") {
             try { cfg.windowWidth = std::stoi(value); } catch (...) {}
@@ -185,7 +188,10 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "roms_dir = " << romsDir << "\n";
     out << "cores_dir = " << coresDir << "\n";
     out << "system_dir = " << systemDir << "\n";
-    out << "saves_dir = " << savesDir << "\n\n";
+    out << "saves_dir = " << savesDir << "\n";
+    out << "emulators_dir = " << emulatorsDir << "\n";
+    out << "rpcs3_path = " << rpcs3Path << "\n";
+    out << "rpcs3_no_gui = " << (rpcs3NoGui ? "true" : "false") << "\n\n";
     out << "[Window]\n";
     out << "window_width = " << windowWidth << "\n";
     out << "window_height = " << windowHeight << "\n";

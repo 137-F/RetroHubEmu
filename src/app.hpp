@@ -112,6 +112,8 @@ private:
     char coresDirBuf_[256] = {};
     char systemDirBuf_[256] = {};
     char savesDirBuf_[256] = {};
+    char emulatorsDirBuf_[256] = {};
+    char rpcs3PathBuf_[512] = {};
     std::string lastSavedToken_;
     std::string lastError_;
 

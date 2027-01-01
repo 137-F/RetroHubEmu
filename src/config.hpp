@@ -17,6 +17,9 @@ struct AppConfig {
     std::string coresDir = "cores";
     std::string systemDir = "system";
     std::string savesDir = "saves";
+    std::string emulatorsDir = "emulators";
+    std::string rpcs3Path;
+    bool rpcs3NoGui = true;
 
     int windowWidth = 1280;
     int windowHeight = 760;

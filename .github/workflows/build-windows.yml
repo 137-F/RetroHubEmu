@@ -32,7 +32,7 @@ jobs:
       - name: Package RetroHubEmu-Windows
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/cores, dist/system, dist/saves, dist/covers, dist/roms/snes, dist/roms/gba, dist/roms/ps2, dist/roms/3ds | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/cores, dist/system, dist/saves, dist/covers, dist/emulators/rpcs3, dist/roms/snes, dist/roms/gba, dist/roms/ps2, dist/roms/3ds, dist/roms/ps3 | Out-Null
           Copy-Item build-win/Release/RetroHubEmu.exe dist/ -Force
           Get-ChildItem build-win/Release/*.dll -ErrorAction SilentlyContinue | Copy-Item -Destination dist/ -Force
           Copy-Item assets dist/assets -Recurse -Force

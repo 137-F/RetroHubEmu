@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "external_launcher.hpp"
 
 #include <imgui.h>
 #include <imgui_impl_opengl2.h>
@@ -89,6 +90,7 @@ ImVec4 systemAccentColor(SystemId id) {
         case SystemId::GBA:  return ImVec4(0.35f, 0.68f, 0.98f, 1.0f); // Safira
         case SystemId::PS2:  return ImVec4(0.24f, 0.80f, 0.64f, 1.0f); // Esmeralda
         case SystemId::N3DS: return ImVec4(0.92f, 0.41f, 0.52f, 1.0f); // Rubi Coral
+        case SystemId::PS3:  return ImVec4(0.38f, 0.56f, 0.96f, 1.0f); // Azul Real PlayStation
         default:             return ImVec4(0.78f, 0.66f, 0.43f, 1.0f); // Champagne Gold
     }
 }
@@ -193,6 +195,17 @@ void drawSystemIcon(ImDrawList* draw, SystemId id, ImVec2 center, float size, Im
                           ImVec2(center.x + h * 0.46f, center.y - h * 0.36f), color, t * 0.7f);
             draw->AddRect(ImVec2(center.x - h * 0.32f, center.y + h * 0.20f),
                           ImVec2(center.x + h * 0.32f, center.y + h * 0.52f), color, 1.0f, 0, t * 0.8f);
+            break;
+        }
+        case SystemId::PS3: {
+            // Sleek curved console silhouette + slot-load disc line
+            draw->AddRect(ImVec2(center.x - h * 0.88f, center.y - h * 0.50f),
+                          ImVec2(center.x + h * 0.88f, center.y + h * 0.44f), color, 5.0f, 0, t);
+            draw->AddLine(ImVec2(center.x - h * 0.62f, center.y - h * 0.08f),
+                          ImVec2(center.x + h * 0.62f, center.y - h * 0.08f), color, t * 0.9f);
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.56f, center.y + h * 0.20f), 1.5f, color);
+            draw->AddLine(ImVec2(center.x - h * 0.72f, center.y + h * 0.56f),
+                          ImVec2(center.x + h * 0.72f, center.y + h * 0.56f), color, t * 0.8f);
             break;
         }
         default:
@@ -518,6 +531,8 @@ bool App::init() {
     copyToBuf(coresDirBuf_, sizeof(coresDirBuf_), config_.coresDir);
     copyToBuf(systemDirBuf_, sizeof(systemDirBuf_), config_.systemDir);
     copyToBuf(savesDirBuf_, sizeof(savesDirBuf_), config_.savesDir);
+    copyToBuf(emulatorsDirBuf_, sizeof(emulatorsDirBuf_), config_.emulatorsDir);
+    copyToBuf(rpcs3PathBuf_, sizeof(rpcs3PathBuf_), config_.rpcs3Path);
     lastSavedToken_ = config_.raToken;
 
     std::error_code ec;
@@ -527,6 +542,7 @@ bool App::init() {
     std::filesystem::create_directories(config_.coresDir, ec);
     std::filesystem::create_directories(config_.systemDir, ec);
     std::filesystem::create_directories(config_.savesDir, ec);
+    std::filesystem::create_directories(std::filesystem::path(config_.emulatorsDir) / "rpcs3", ec);
     std::filesystem::create_directories("covers", ec);
 
     host_.setDirectories(config_.systemDir, config_.savesDir);
@@ -667,9 +683,29 @@ void App::launchGame(const std::filesystem::path& romPath) {
     lastError_.clear();
     const SystemInfo* sys = detectSystemForExtension(romPath);
     if (!sys) {
-        lastError_ = "Extensao nao reconhecida para SNES/GBA/PS2/3DS: " + romPath.extension().string();
+        lastError_ = "Extensao nao reconhecida para SNES/GBA/PS2/3DS/PS3: " + romPath.extension().string();
         appendLog(lastError_);
         ra_.pushToast("Erro ao abrir ROM", lastError_, 4.5, true);
+        return;
+    }
+
+    if (sys->isExternalLauncher) {
+        const auto exePath = findExternalEmulator(*sys, config_.rpcs3Path, config_.emulatorsDir);
+        if (exePath.empty()) {
+            lastError_ = "RPCS3 nao encontrado. Coloque em " + config_.emulatorsDir + "/rpcs3/ ou configure o caminho em CONFIGURACOES.";
+            appendLog(lastError_);
+            ra_.pushToast("RPCS3 ausente", "Configure o caminho do rpcs3" + executableExtension() + " em CONFIGURACOES.", 5.5, true);
+            return;
+        }
+        std::string err;
+        if (!launchExternalGame(exePath, romPath, config_.rpcs3NoGui, err)) {
+            lastError_ = "Falha ao iniciar RPCS3: " + err;
+            appendLog(lastError_);
+            ra_.pushToast("Erro ao iniciar PS3", err, 5.5, true);
+            return;
+        }
+        appendLog("RPCS3 iniciado: " + romPath.filename().string());
+        ra_.pushToast("Iniciando no RPCS3", romPath.parent_path().filename().string() + " / " + romPath.filename().string(), 4.5, false);
         return;
     }
 
@@ -956,7 +992,9 @@ void App::renderSidebar(float width, float height) {
         ImGui::PopFont();
 
         ImGui::PushFont(fontSmall_);
-        const bool coreOk = !findCoreBinary(sys, config_.coresDir).empty();
+        const bool coreOk = sys.isExternalLauncher
+            ? !findExternalEmulator(sys, config_.rpcs3Path, config_.emulatorsDir).empty()
+            : !findCoreBinary(sys, config_.coresDir).empty();
         draw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 30.0f),
                       toU32(coreOk ? hexToColor(config_.colorSuccess, 0.85f) : muted),
                       sys.displayName.c_str());
@@ -1070,7 +1108,9 @@ void App::renderAllGamesView() {
             if (!needle.empty() && toLowerCopy(entry.title).find(needle) == std::string::npos) continue;
 
             const SystemInfo* sys = findSystemInfo(entry.system);
-            const bool coreOk = sys && !findCoreBinary(*sys, config_.coresDir).empty();
+            const bool coreOk = sys && (sys->isExternalLauncher
+                ? !findExternalEmulator(*sys, config_.rpcs3Path, config_.emulatorsDir).empty()
+                : !findCoreBinary(*sys, config_.coresDir).empty());
 
             ImGui::TableNextRow(0, 36.0f);
             ImGui::TableSetColumnIndex(0);
@@ -1131,7 +1171,9 @@ void App::renderLibraryTab() {
     if (!featSys) featSys = &getSupportedSystems().front();
 
     const ImVec4 featSysCol = systemAccentColor(featSys->id);
-    const bool coreOk = !findCoreBinary(*featSys, config_.coresDir).empty();
+    const bool coreOk = featSys->isExternalLauncher
+        ? !findExternalEmulator(*featSys, config_.rpcs3Path, config_.emulatorsDir).empty()
+        : !findCoreBinary(*featSys, config_.coresDir).empty();
 
     // --- HERO BACKDROP (right side fading seamlessly into obsidian) ---
     const float heroImgX = areaOrigin.x + areaW * 0.36f;
@@ -1372,11 +1414,14 @@ void App::renderLibraryTab() {
     } else {
         // Show 4 elegant system placeholder cards when no ROMs are added yet
         const auto& allSys = getSupportedSystems();
-        for (int i = 0; i < 4; ++i) {
+        const int sysCount = static_cast<int>(allSys.size());
+        const float wideCardW = (cardsAvailW - gap * static_cast<float>(sysCount - 1)) / static_cast<float>(sysCount);
+        for (int i = 0; i < sysCount; ++i) {
             const auto& sys = allSys[i];
             const ImVec4 sysCol = systemAccentColor(sys.id);
-            const bool sysCoreOk = !findCoreBinary(sys, config_.coresDir).empty();
-            const float wideCardW = (cardsAvailW - gap * 3.0f) / 4.0f;
+            const bool sysCoreOk = sys.isExternalLauncher
+                ? !findExternalEmulator(sys, config_.rpcs3Path, config_.emulatorsDir).empty()
+                : !findCoreBinary(sys, config_.coresDir).empty();
             const ImVec2 cMin(areaOrigin.x + 36.0f + i * (wideCardW + gap), cardsTop);
             const ImVec2 cMax(cMin.x + wideCardW, cMin.y + cardH);
 
@@ -1573,19 +1618,24 @@ void App::renderCoresTab() {
         ImGui::TableHeadersRow();
 
         for (const auto& sys : getSupportedSystems()) {
-            const auto found = findCoreBinary(sys, config_.coresDir);
-            ImGui::TableNextRow(0, 46.0f);
+            const auto found = sys.isExternalLauncher
+                ? findExternalEmulator(sys, config_.rpcs3Path, config_.emulatorsDir)
+                : findCoreBinary(sys, config_.coresDir);
+            ImGui::TableNextRow(0, 48.0f);
             ImGui::TableSetColumnIndex(0);
             ImGui::TextColored(systemAccentColor(sys.id), "%s", sys.shortName.c_str());
             ImGui::SameLine();
             ImGui::TextDisabled("(%s)", sys.displayName.c_str());
             ImGui::TableSetColumnIndex(1);
-            ImGui::Text("%u", sys.rcSystemId);
+            if (sys.rcSystemId > 0) ImGui::Text("%u", sys.rcSystemId);
+            else ImGui::TextDisabled("Ext");
             ImGui::TableSetColumnIndex(2);
             ImGui::TextColored(!found.empty() ? success : warning, !found.empty() ? "Instalado" : "Ausente");
             ImGui::TableSetColumnIndex(3);
             if (!found.empty()) {
                 ImGui::TextUnformatted(found.filename().string().c_str());
+            } else if (sys.isExternalLauncher) {
+                ImGui::Text("rpcs3%s", executableExtension().c_str());
             } else {
                 ImGui::Text("%s%s", sys.coreCandidates.front().c_str(), coreSharedLibExtension().c_str());
             }
@@ -1594,14 +1644,22 @@ void App::renderCoresTab() {
             if (sys.id == SystemId::PS2) {
                 ImGui::TextColored(hasPs2Bios(config_.systemDir) ? success : warning, "%s",
                                    hasPs2Bios(config_.systemDir) ? "BIOS PS2 detectada em system/." : sys.biosHint.c_str());
+            } else if (sys.id == SystemId::PS3) {
+                ImGui::TextDisabled("%s", sys.biosHint.c_str());
             }
             ImGui::TableSetColumnIndex(5);
             ImGui::PushID(static_cast<int>(sys.id));
-            ImGui::BeginDisabled(downloading);
-            if (ImGui::Button(found.empty() ? "Baixar" : "Atualizar", ImVec2(-1, 28))) {
-                downloader_.downloadCoreAsync(sys, config_.coresDir);
+            if (sys.isExternalLauncher) {
+                if (ImGui::Button("Abrir Site", ImVec2(-1, 28))) {
+                    openUrlInBrowser("https://rpcs3.net/download");
+                }
+            } else {
+                ImGui::BeginDisabled(downloading);
+                if (ImGui::Button(found.empty() ? "Baixar" : "Atualizar", ImVec2(-1, 28))) {
+                    downloader_.downloadCoreAsync(sys, config_.coresDir);
+                }
+                ImGui::EndDisabled();
             }
-            ImGui::EndDisabled();
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -1722,7 +1780,12 @@ void App::renderSettingsTab() {
     ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Pasta de Saves", savesDirBuf_, sizeof(savesDirBuf_));
     ImGui::SetNextItemWidth(420.0f);
+    ImGui::InputText("Pasta de Emuladores (PS3)", emulatorsDirBuf_, sizeof(emulatorsDirBuf_));
+    ImGui::SetNextItemWidth(420.0f);
+    ImGui::InputTextWithHint("Caminho do RPCS3 (opcional)", "Ex.: C:\\Emuladores\\rpcs3\\rpcs3.exe", rpcs3PathBuf_, sizeof(rpcs3PathBuf_));
+    ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Host RetroAchievements", raHostBuf_, sizeof(raHostBuf_));
+    ImGui::Checkbox("Iniciar RPCS3 sem interface (--no-gui)", &config_.rpcs3NoGui);
     ImGui::Checkbox("Silenciar Audio", &config_.audioMuted);
     ImGui::Checkbox("Login automatico no RA", &config_.raAutoLogin);
 
@@ -1732,6 +1795,8 @@ void App::renderSettingsTab() {
         config_.coresDir = coresDirBuf_;
         config_.systemDir = systemDirBuf_;
         config_.savesDir = savesDirBuf_;
+        config_.emulatorsDir = emulatorsDirBuf_;
+        config_.rpcs3Path = rpcs3PathBuf_;
         config_.raHost = raHostBuf_;
         host_.setDirectories(config_.systemDir, config_.savesDir);
         ra_.setHost(config_.raHost);

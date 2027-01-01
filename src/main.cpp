@@ -23,7 +23,7 @@ int runSelfTest() {
     };
 
     const auto& systems = getSupportedSystems();
-    check(systems.size() == 4, "4 sistemas suportados (SNES, GBA, PS2, 3DS)");
+    check(systems.size() == 5, "5 sistemas suportados (SNES, GBA, PS2, 3DS, PS3)");
 
     const auto* snes = detectSystemForExtension("roms/snes/SuperMarioWorld.sfc");
     check(snes && snes->id == SystemId::SNES && snes->rcSystemId == 3, "Deteccao SNES (.sfc, RC_SYSTEM=3)");
@@ -38,6 +38,10 @@ int runSelfTest() {
     check(n3ds && n3ds->id == SystemId::N3DS && n3ds->rcSystemId == 62 && !n3ds->raOfficiallyActive,
           "Deteccao 3DS (.3ds, RC_SYSTEM=62, rollout pendente)");
 
+    const auto* ps3 = detectSystemForExtension("roms/ps3/DemonSouls/PS3_GAME/USRDIR/EBOOT.BIN");
+    check(ps3 && ps3->id == SystemId::PS3 && ps3->isExternalLauncher,
+          "Deteccao PS3 (EBOOT.BIN, launcher externo RPCS3)");
+
     {
         AppConfig cfg;
         cfg.raUsername = "tester";
@@ -46,12 +50,16 @@ int runSelfTest() {
         cfg.colorAccent = "#d4a85a";
         cfg.uiScale = 1.15f;
         cfg.uiRounding = 12.0f;
+        cfg.rpcs3Path = "C:/Emulators/rpcs3/rpcs3.exe";
+        cfg.rpcs3NoGui = false;
         const std::filesystem::path tmpCfg = "/tmp/retrohub_selftest.ini";
-        check(cfg.save(tmpCfg), "Salvar config.ini (com tema e cores)");
+        check(cfg.save(tmpCfg), "Salvar config.ini (com tema, cores e RPCS3)");
         AppConfig loaded = AppConfig::load(tmpCfg);
         check(loaded.raUsername == "tester" && loaded.raHardcore, "Carregar config.ini (RA)");
         check(loaded.themePreset == 2 && loaded.colorAccent == "#d4a85a" && loaded.uiScale > 1.1f,
               "Carregar config.ini (tema, cor personalizada e escala)");
+        check(loaded.rpcs3Path == "C:/Emulators/rpcs3/rpcs3.exe" && !loaded.rpcs3NoGui,
+              "Carregar config.ini (RPCS3)");
         std::filesystem::remove(tmpCfg);
     }
 
