@@ -10,6 +10,11 @@ bool launchExternalGame(const std::filesystem::path& emulatorExe,
                         bool noGui,
                         std::string& outError);
 
+bool launchSwitchGame(const std::filesystem::path& emulatorExe,
+                      const std::filesystem::path& romPath,
+                      bool fullscreen,
+                      std::string& outError);
+
 void openUrlInBrowser(const std::string& url);
 
 bool openFolderInExplorer(const std::filesystem::path& dir, std::string& outError);

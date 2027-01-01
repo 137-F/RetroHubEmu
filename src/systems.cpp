@@ -94,6 +94,21 @@ const std::vector<SystemInfo> kSystems = {
         true,
         true,
     },
+    {
+        SystemId::Switch,
+        "Switch",
+        "Nintendo Switch",
+        "switch",
+        0,
+        false,
+        "Launcher externo via Eden / Ryubing (sem RetroAchievements). Requer prod.keys e firmware.",
+        {".nsp", ".xci", ".nca", ".nro", ".nsz", ".xcz"},
+        {"eden", "Ryujinx", "ryujinx", "sudachi", "citron", "yuzu"},
+        true,
+        "Coloque prod.keys em emulators/eden/user/keys/ e instale o firmware no Eden (Tools -> Install Firmware).",
+        true,
+        true,
+    },
 };
 
 std::string derivePs3TitleFromEboot(const std::filesystem::path& ebootPath, const std::filesystem::path& sysDir) {
@@ -156,7 +171,7 @@ const SystemInfo* detectSystemForExtension(const std::filesystem::path& romPath)
     }
 
     for (const auto& sys : kSystems) {
-        if (sys.isExternalLauncher) continue;
+        if (sys.id == SystemId::PS3) continue; // .iso/.bin overlap with PS2/GBA
         for (const auto& allowed : sys.extensions) {
             if (ext == allowed && ext != ".zip" && ext != ".bin") {
                 return &sys;
@@ -166,7 +181,7 @@ const SystemInfo* detectSystemForExtension(const std::filesystem::path& romPath)
 
     // Fallback for .zip / .bin outside named folder
     for (const auto& sys : kSystems) {
-        if (sys.isExternalLauncher) continue;
+        if (sys.id == SystemId::PS3) continue;
         for (const auto& allowed : sys.extensions) {
             if (ext == allowed) {
                 return &sys;
@@ -234,6 +249,7 @@ std::filesystem::path findExternalEmulator(const SystemInfo& sys,
     for (const auto& candidate : sys.coreCandidates) {
         const std::vector<std::filesystem::path> tries = {
             emulatorsDir / candidate / (candidate + ext),
+            emulatorsDir / sys.romSubdir / (candidate + ext),
             emulatorsDir / (candidate + ext),
             std::filesystem::path(candidate) / (candidate + ext),
         };

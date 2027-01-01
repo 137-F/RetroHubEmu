@@ -132,7 +132,7 @@ int runSelfTest() {
     };
 
     const auto& systems = getSupportedSystems();
-    check(systems.size() == 5, "5 sistemas suportados (SNES, GBA, PS2, 3DS, PS3)");
+    check(systems.size() == 6, "6 sistemas suportados (SNES, GBA, PS2, 3DS, PS3, Switch)");
 
     const auto* snes = detectSystemForExtension("roms/snes/SuperMarioWorld.sfc");
     check(snes && snes->id == SystemId::SNES && snes->rcSystemId == 3, "Deteccao SNES (.sfc, RC_SYSTEM=3)");
@@ -151,6 +151,12 @@ int runSelfTest() {
     check(ps3 && ps3->id == SystemId::PS3 && ps3->isExternalLauncher,
           "Deteccao PS3 (EBOOT.BIN, launcher externo RPCS3)");
 
+    const auto* swNsp = detectSystemForExtension("roms/switch/MarioOdyssey.nsp");
+    const auto* swXci = detectSystemForExtension("BreathOfTheWild.xci");
+    check(swNsp && swNsp->id == SystemId::Switch && swNsp->isExternalLauncher &&
+              swXci && swXci->id == SystemId::Switch && swXci->isExternalLauncher,
+          "Deteccao Switch (.nsp e .xci, launcher externo Eden/Ryubing)");
+
     {
         AppConfig cfg;
         cfg.raUsername = "tester";
@@ -161,6 +167,8 @@ int runSelfTest() {
         cfg.uiRounding = 12.0f;
         cfg.rpcs3Path = "C:/Emulators/rpcs3/rpcs3.exe";
         cfg.rpcs3NoGui = false;
+        cfg.switchPath = "C:/Emulators/eden/eden.exe";
+        cfg.switchFullscreen = false;
         cfg.applyPerfProfile(1); // Equilibrado 137PC
         check(cfg.perfProfile == 1 && cfg.ps2Upscale == 3 && cfg.rpcs3ResScale == 150 && cfg.rpcs3SpuThreads == 2,
               "Perfil Equilibrado 137PC (PS2 3x, RPCS3 150%, 2 SPU)");
@@ -184,13 +192,15 @@ int runSelfTest() {
         cfg.coversDir = "custom_covers";
         cfg.customIconPath = "assets/icon/custom.png";
         const std::filesystem::path tmpCfg = "/tmp/retrohub_selftest.ini";
-        check(cfg.save(tmpCfg), "Salvar config.ini (com tema, cores, RPCS3 e Performance)");
+        check(cfg.save(tmpCfg), "Salvar config.ini (com tema, cores, RPCS3, Switch e Performance)");
         AppConfig loaded = AppConfig::load(tmpCfg);
         check(loaded.raUsername == "tester" && loaded.raHardcore, "Carregar config.ini (RA)");
         check(loaded.themePreset == 2 && loaded.colorAccent == "#d4a85a" && loaded.uiScale > 1.1f,
               "Carregar config.ini (tema, cor personalizada e escala)");
         check(loaded.rpcs3Path == "C:/Emulators/rpcs3/rpcs3.exe" && !loaded.rpcs3NoGui,
               "Carregar config.ini (RPCS3)");
+        check(loaded.switchPath == "C:/Emulators/eden/eden.exe" && !loaded.switchFullscreen,
+              "Carregar config.ini (Switch / Eden)");
         check(loaded.coversDir == "custom_covers" && loaded.customIconPath == "assets/icon/custom.png",
               "Carregar config.ini (coversDir e customIconPath)");
         check(loaded.perfProfile == 0 && loaded.ps2Upscale == 4 && loaded.n3dsResolution == 2 &&
@@ -230,6 +240,9 @@ int runSelfTest() {
         const std::string rpcs3Api = CoreDownloader::rpcs3LatestApiUrl();
         check(rpcs3Api.find("RPCS3/rpcs3-binaries-") != std::string::npos,
               "URL automatica de release do RPCS3 (GitHub API)");
+        const std::string edenApi = CoreDownloader::edenLatestApiUrl();
+        check(edenApi.find("git.eden-emu.dev") != std::string::npos,
+              "URL automatica de release do Eden / Switch (Forgejo API)");
 
         const std::filesystem::path accentDir = std::filesystem::path("/tmp/retrohub_\xC3\x81rea de Trabalho_test");
         std::error_code ec;
@@ -260,9 +273,12 @@ int runSelfTest() {
     {
         GameStatsStore store;
         store.recordExternalLaunch(SystemId::PS3, "Demon's Souls");
+        store.recordExternalLaunch(SystemId::Switch, "MarioOdyssey");
         const auto* ps3St = store.find(SystemId::PS3, "Demon's Souls");
-        check(ps3St && ps3St->sessionCount == 1 && ps3St->totalPlaySeconds == 0,
-              "GameStatsStore recordExternalLaunch (PS3 sem monitoramento de duracao)");
+        const auto* swSt = store.find(SystemId::Switch, "MarioOdyssey");
+        check(ps3St && ps3St->sessionCount == 1 && ps3St->totalPlaySeconds == 0 &&
+                  swSt && swSt->sessionCount == 1 && swSt->totalPlaySeconds == 0,
+              "GameStatsStore recordExternalLaunch (PS3 e Switch sem monitoramento de duracao)");
 
         store.recordSessionEnd(SystemId::SNES, "Super Mario World", 120, 60.0, 58.0, 60.5);
         store.toggleFavorite(SystemId::SNES, "Super Mario World");
@@ -277,12 +293,14 @@ int runSelfTest() {
         GameStatsStore reloaded;
         check(reloaded.load(tmpStats), "GameStatsStore load stats.ini");
         const auto* snesSt = reloaded.find(SystemId::SNES, "Super Mario World");
+        const auto* swReloaded = reloaded.find(SystemId::Switch, "MarioOdyssey");
         check(snesSt && snesSt->totalPlaySeconds == 120 && snesSt->sessionCount == 1 &&
                   snesSt->favorite && snesSt->rating == 5 &&
                   snesSt->status == GamePlayStatus::Beaten &&
                   snesSt->notes == "Classico [100%]" &&
-                  snesSt->achUnlocked == 10 && snesSt->achTotal == 20,
-              "GameStatsStore round-trip (tempo, favorito, nota, status, anotacao, RA)");
+                  snesSt->achUnlocked == 10 && snesSt->achTotal == 20 &&
+                  swReloaded && swReloaded->sessionCount == 1 && swReloaded->system == SystemId::Switch,
+              "GameStatsStore round-trip (tempo, favorito, nota, status, anotacao, RA, Switch)");
 
         std::vector<GameEntry> lib;
         lib.push_back({SystemId::SNES, "Super Mario World", "roms/snes/SuperMarioWorld.sfc", 512000});

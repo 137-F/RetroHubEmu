@@ -91,8 +91,9 @@ ImVec4 systemAccentColor(SystemId id) {
         case SystemId::GBA:  return ImVec4(0.35f, 0.68f, 0.98f, 1.0f); // Safira
         case SystemId::PS2:  return ImVec4(0.24f, 0.80f, 0.64f, 1.0f); // Esmeralda
         case SystemId::N3DS: return ImVec4(0.92f, 0.41f, 0.52f, 1.0f); // Rubi Coral
-        case SystemId::PS3:  return ImVec4(0.38f, 0.56f, 0.96f, 1.0f); // Azul Real PlayStation
-        default:             return ImVec4(0.78f, 0.66f, 0.43f, 1.0f); // Champagne Gold
+        case SystemId::PS3:    return ImVec4(0.38f, 0.56f, 0.96f, 1.0f); // Azul Real PlayStation
+        case SystemId::Switch: return ImVec4(0.92f, 0.24f, 0.30f, 1.0f); // Vermelho Switch
+        default:               return ImVec4(0.78f, 0.66f, 0.43f, 1.0f); // Champagne Gold
     }
 }
 
@@ -207,6 +208,18 @@ void drawSystemIcon(ImDrawList* draw, SystemId id, ImVec2 center, float size, Im
             draw->AddCircleFilled(ImVec2(center.x + h * 0.56f, center.y + h * 0.20f), 1.5f, color);
             draw->AddLine(ImVec2(center.x - h * 0.72f, center.y + h * 0.56f),
                           ImVec2(center.x + h * 0.72f, center.y + h * 0.56f), color, t * 0.8f);
+            break;
+        }
+        case SystemId::Switch: {
+            // Iconic Switch tablet + detached left/right Joy-Con rails
+            draw->AddRect(ImVec2(center.x - h * 0.52f, center.y - h * 0.48f),
+                          ImVec2(center.x + h * 0.52f, center.y + h * 0.48f), color, 1.8f, 0, t);
+            draw->AddRect(ImVec2(center.x - h * 0.94f, center.y - h * 0.48f),
+                          ImVec2(center.x - h * 0.58f, center.y + h * 0.48f), color, 4.0f, 0, t);
+            draw->AddRect(ImVec2(center.x + h * 0.58f, center.y - h * 0.48f),
+                          ImVec2(center.x + h * 0.94f, center.y + h * 0.48f), color, 4.0f, 0, t);
+            draw->AddCircleFilled(ImVec2(center.x - h * 0.76f, center.y - h * 0.16f), 1.4f, color);
+            draw->AddCircleFilled(ImVec2(center.x + h * 0.76f, center.y + h * 0.16f), 1.4f, color);
             break;
         }
         default:
@@ -387,6 +400,11 @@ std::string App::resolveGameTitle(const SystemInfo& sys, const std::filesystem::
         }
     }
     return romPath.stem().string();
+}
+
+std::filesystem::path App::resolveExternalEmulatorPath(const SystemInfo& sys) const {
+    const std::string& cfgPath = (sys.id == SystemId::Switch) ? config_.switchPath : config_.rpcs3Path;
+    return findExternalEmulator(sys, cfgPath, config_.emulatorsDir);
 }
 
 void App::releaseCoverTextures() {
@@ -639,6 +657,7 @@ bool App::init() {
     copyToBuf(savesDirBuf_, sizeof(savesDirBuf_), config_.savesDir);
     copyToBuf(emulatorsDirBuf_, sizeof(emulatorsDirBuf_), config_.emulatorsDir);
     copyToBuf(rpcs3PathBuf_, sizeof(rpcs3PathBuf_), config_.rpcs3Path);
+    copyToBuf(switchPathBuf_, sizeof(switchPathBuf_), config_.switchPath);
     copyToBuf(customIconPathBuf_, sizeof(customIconPathBuf_), config_.customIconPath);
     lastSavedToken_ = config_.raToken;
 
@@ -650,6 +669,7 @@ bool App::init() {
     std::filesystem::create_directories(config_.systemDir, ec);
     std::filesystem::create_directories(config_.savesDir, ec);
     std::filesystem::create_directories(std::filesystem::path(config_.emulatorsDir) / "rpcs3", ec);
+    std::filesystem::create_directories(std::filesystem::path(config_.emulatorsDir) / "eden" / "user" / "keys", ec);
     std::filesystem::create_directories(config_.coversDir.empty() ? "covers" : config_.coversDir, ec);
 
     stats_.load("stats.ini");
@@ -795,14 +815,35 @@ void App::launchGame(const std::filesystem::path& romPath) {
     lastError_.clear();
     const SystemInfo* sys = detectSystemForExtension(romPath);
     if (!sys) {
-        lastError_ = "Extensao nao reconhecida para SNES/GBA/PS2/3DS/PS3: " + romPath.extension().string();
+        lastError_ = "Extensao nao reconhecida para SNES/GBA/PS2/3DS/PS3/Switch: " + romPath.extension().string();
         appendLog(lastError_);
         ra_.pushToast("Erro ao abrir ROM", lastError_, 4.5, true);
         return;
     }
 
     if (sys->isExternalLauncher) {
-        const auto exePath = findExternalEmulator(*sys, config_.rpcs3Path, config_.emulatorsDir);
+        const auto exePath = resolveExternalEmulatorPath(*sys);
+        if (sys->id == SystemId::Switch) {
+            if (exePath.empty()) {
+                lastError_ = "Emulador de Switch (Eden) nao encontrado. Coloque em " + config_.emulatorsDir + "/eden/ ou configure o caminho em CONFIGURACOES.";
+                appendLog(lastError_);
+                ra_.pushToast("Eden ausente", "Baixe em CORES & BIOS ou configure em CONFIGURACOES.", 5.5, true);
+                return;
+            }
+            std::string err;
+            if (!launchSwitchGame(exePath, romPath, config_.switchFullscreen, err)) {
+                lastError_ = "Falha ao iniciar emulador de Switch: " + err;
+                appendLog(lastError_);
+                ra_.pushToast("Erro ao iniciar Switch", err, 5.5, true);
+                return;
+            }
+            const std::string switchTitle = resolveGameTitle(*sys, romPath);
+            stats_.recordExternalLaunch(sys->id, switchTitle);
+            stats_.save("stats.ini");
+            appendLog("Switch iniciado (" + exePath.filename().string() + "): " + romPath.filename().string());
+            ra_.pushToast("Iniciando no Eden (Switch)", switchTitle, 4.5, false);
+            return;
+        }
         if (exePath.empty()) {
             lastError_ = "RPCS3 nao encontrado. Coloque em " + config_.emulatorsDir + "/rpcs3/ ou configure o caminho em CONFIGURACOES.";
             appendLog(lastError_);
@@ -1121,46 +1162,50 @@ void App::renderSidebar(float width, float height) {
     draw->AddLine(ImVec2(origin.x + width, origin.y), ImVec2(origin.x + width, origin.y + height), toU32(accent, 0.16f), 1.0f);
 
     ImGui::BeginChild("sidebar_rail", ImVec2(width, height), false, ImGuiWindowFlags_NoBackground);
+    ImDrawList* railDraw = ImGui::GetWindowDrawList();
 
-    float y = 26.0f;
+    float y = 18.0f;
     ImGui::SetCursorPos(ImVec2(24.0f, y));
     ImGui::PushFont(fontSmall_);
     ImGui::TextColored(muted, "SISTEMAS");
     ImGui::PopFont();
-    y += 28.0f;
+    y += 24.0f;
+
+    constexpr float sysRowH = 46.0f;
+    constexpr float navRowH = 32.0f;
 
     for (const auto& sys : getSupportedSystems()) {
         const bool isSelected = (activeTab_ == 0 && filterSystem_ == sys.id && !showAllGames_);
-        const ImVec2 rowMin(origin.x, origin.y + y);
-        const ImVec2 rowMax(origin.x + width, origin.y + y + 54.0f);
 
         ImGui::SetCursorPos(ImVec2(0.0f, y));
+        const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+        const ImVec2 rowMax(rowMin.x + width, rowMin.y + sysRowH);
         const std::string btnId = "##sys_row_" + sys.shortName;
-        const bool clicked = ImGui::InvisibleButton(btnId.c_str(), ImVec2(width, 54.0f));
+        const bool clicked = ImGui::InvisibleButton(btnId.c_str(), ImVec2(width, sysRowH));
         const bool hovered = ImGui::IsItemHovered();
 
         if (isSelected) {
-            draw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.12f));
-            draw->AddRectFilled(rowMin, ImVec2(rowMin.x + 3.0f, rowMax.y), toU32(accent, 1.0f));
+            railDraw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.12f));
+            railDraw->AddRectFilled(rowMin, ImVec2(rowMin.x + 3.0f, rowMax.y), toU32(accent, 1.0f));
         } else if (hovered) {
-            draw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.055f));
+            railDraw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.055f));
         }
 
         const ImU32 iconCol = isSelected ? toU32(accent) : toU32(systemAccentColor(sys.id), 0.85f);
-        drawSystemIcon(draw, sys.id, ImVec2(rowMin.x + 34.0f, rowMin.y + 27.0f), 20.0f, iconCol);
+        drawSystemIcon(railDraw, sys.id, ImVec2(rowMin.x + 34.0f, rowMin.y + sysRowH * 0.5f), 19.0f, iconCol);
 
         ImGui::PushFont(fontBodyBold_);
-        draw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 11.0f),
-                      toU32(isSelected ? accent : text), sys.shortName.c_str());
+        railDraw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 8.0f),
+                          toU32(isSelected ? accent : text), sys.shortName.c_str());
         ImGui::PopFont();
 
         ImGui::PushFont(fontSmall_);
         const bool coreOk = sys.isExternalLauncher
-            ? !findExternalEmulator(sys, config_.rpcs3Path, config_.emulatorsDir).empty()
+            ? !resolveExternalEmulatorPath(sys).empty()
             : !findCoreBinary(sys, config_.coresDir).empty();
-        draw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 30.0f),
-                      toU32(coreOk ? hexToColor(config_.colorSuccess, 0.85f) : muted),
-                      sys.displayName.c_str());
+        railDraw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 26.0f),
+                          toU32(coreOk ? hexToColor(config_.colorSuccess, 0.85f) : muted),
+                          sys.displayName.c_str());
         ImGui::PopFont();
 
         if (clicked) {
@@ -1169,21 +1214,23 @@ void App::renderSidebar(float width, float height) {
             showAllGames_ = false;
             selectedGameIdx_ = 0;
         }
-        y += 56.0f;
+        y += 48.0f;
     }
 
+    y += 10.0f;
+    ImGui::SetCursorPos(ImVec2(0.0f, y));
+    const ImVec2 divPos = ImGui::GetCursorScreenPos();
+    railDraw->AddLine(ImVec2(divPos.x + 22.0f, divPos.y), ImVec2(divPos.x + width - 22.0f, divPos.y),
+                      toU32(accent, 0.16f), 1.0f);
     y += 14.0f;
-    draw->AddLine(ImVec2(origin.x + 22.0f, origin.y + y), ImVec2(origin.x + width - 22.0f, origin.y + y),
-                  toU32(accent, 0.16f), 1.0f);
-    y += 20.0f;
 
     auto navLink = [&](const char* label, int tabIdx, bool allGamesFlag = false) {
         const bool isActive = (tabIdx == 0) ? (activeTab_ == 0 && showAllGames_ == allGamesFlag && filterSystem_ == SystemId::Unknown) : (activeTab_ == tabIdx);
-        const ImVec2 rowMin(origin.x, origin.y + y);
-        const ImVec2 rowMax(origin.x + width, origin.y + y + 36.0f);
 
         ImGui::SetCursorPos(ImVec2(0.0f, y));
-        if (ImGui::InvisibleButton(label, ImVec2(width, 36.0f))) {
+        const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+        const ImVec2 rowMax(rowMin.x + width, rowMin.y + navRowH);
+        if (ImGui::InvisibleButton(label, ImVec2(width, navRowH))) {
             activeTab_ = tabIdx;
             if (tabIdx == 0) {
                 showAllGames_ = allGamesFlag;
@@ -1191,16 +1238,16 @@ void App::renderSidebar(float width, float height) {
             }
         }
         if (ImGui::IsItemHovered() && !isActive) {
-            draw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.04f));
+            railDraw->AddRectFilled(rowMin, rowMax, toU32(accent, 0.04f));
         }
         if (isActive) {
-            draw->AddRectFilled(rowMin, ImVec2(rowMin.x + 3.0f, rowMax.y), toU32(accent, 0.90f));
+            railDraw->AddRectFilled(rowMin, ImVec2(rowMin.x + 3.0f, rowMax.y), toU32(accent, 0.90f));
         }
         ImGui::PushFont(fontSmall_);
-        draw->AddText(ImVec2(rowMin.x + 26.0f, rowMin.y + 11.0f),
-                      toU32(isActive ? accent : text, isActive ? 1.0f : 0.80f), label);
+        railDraw->AddText(ImVec2(rowMin.x + 26.0f, rowMin.y + 9.0f),
+                          toU32(isActive ? accent : text, isActive ? 1.0f : 0.80f), label);
         ImGui::PopFont();
-        y += 38.0f;
+        y += 34.0f;
     };
 
     navLink("TODOS OS JOGOS", 0, true);
@@ -1212,10 +1259,12 @@ void App::renderSidebar(float width, float height) {
     navLink("LOG", 5);
 
     if (host_.isGameLoaded()) {
-        y += 16.0f;
-        draw->AddLine(ImVec2(origin.x + 22.0f, origin.y + y), ImVec2(origin.x + width - 22.0f, origin.y + y),
-                      toU32(accent, 0.18f), 1.0f);
-        y += 16.0f;
+        y += 12.0f;
+        ImGui::SetCursorPos(ImVec2(0.0f, y));
+        const ImVec2 gDivPos = ImGui::GetCursorScreenPos();
+        railDraw->AddLine(ImVec2(gDivPos.x + 22.0f, gDivPos.y), ImVec2(gDivPos.x + width - 22.0f, gDivPos.y),
+                          toU32(accent, 0.18f), 1.0f);
+        y += 12.0f;
         ImGui::SetCursorPos(ImVec2(22.0f, y));
         if (ImGui::Button("Continuar Jogo", ImVec2(width - 44.0f, 34.0f))) showMenu_ = false;
         ImGui::SetCursorPosX(22.0f);
@@ -1268,7 +1317,7 @@ void App::renderAllGamesView() {
     }
     ImGui::Spacing();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 130.0f);
-    ImGui::InputTextWithHint("##customrom", "Abrir ROM diretamente (.sfc, .gba, .iso, .chd, .3ds, ...)", customRomBuf_, sizeof(customRomBuf_));
+    ImGui::InputTextWithHint("##customrom", "Abrir ROM diretamente (.sfc, .gba, .iso, .chd, .3ds, .nsp, .xci, ...)", customRomBuf_, sizeof(customRomBuf_));
     ImGui::SameLine();
     if (ImGui::Button("Abrir ROM", ImVec2(120, 0)) && customRomBuf_[0] != '\0') {
         launchGame(std::filesystem::path(customRomBuf_));
@@ -1292,7 +1341,7 @@ void App::renderAllGamesView() {
 
             const SystemInfo* sys = findSystemInfo(entry.system);
             const bool coreOk = sys && (sys->isExternalLauncher
-                ? !findExternalEmulator(*sys, config_.rpcs3Path, config_.emulatorsDir).empty()
+                ? !resolveExternalEmulatorPath(*sys).empty()
                 : !findCoreBinary(*sys, config_.coresDir).empty());
 
             ImGui::TableNextRow(0, 36.0f);
@@ -1355,7 +1404,7 @@ void App::renderLibraryTab() {
 
     const ImVec4 featSysCol = systemAccentColor(featSys->id);
     const bool coreOk = featSys->isExternalLauncher
-        ? !findExternalEmulator(*featSys, config_.rpcs3Path, config_.emulatorsDir).empty()
+        ? !resolveExternalEmulatorPath(*featSys).empty()
         : !findCoreBinary(*featSys, config_.coresDir).empty();
 
     // --- HERO BACKDROP (right side fading seamlessly into obsidian) ---
@@ -1657,7 +1706,7 @@ void App::renderLibraryTab() {
             ImGui::PopFont();
         }
     } else {
-        // Show 4 elegant system placeholder cards when no ROMs are added yet
+        // Show system placeholder cards when no ROMs are added yet
         const auto& allSys = getSupportedSystems();
         const int sysCount = static_cast<int>(allSys.size());
         const float wideCardW = (cardsAvailW - gap * static_cast<float>(sysCount - 1)) / static_cast<float>(sysCount);
@@ -1665,7 +1714,7 @@ void App::renderLibraryTab() {
             const auto& sys = allSys[i];
             const ImVec4 sysCol = systemAccentColor(sys.id);
             const bool sysCoreOk = sys.isExternalLauncher
-                ? !findExternalEmulator(sys, config_.rpcs3Path, config_.emulatorsDir).empty()
+                ? !resolveExternalEmulatorPath(sys).empty()
                 : !findCoreBinary(sys, config_.coresDir).empty();
             const ImVec2 cMin(areaOrigin.x + 36.0f + i * (wideCardW + gap), cardsTop);
             const ImVec2 cMax(cMin.x + wideCardW, cMin.y + cardH);
@@ -1691,14 +1740,19 @@ void App::renderLibraryTab() {
             drawSystemIcon(draw, sys.id, ImVec2((aMin.x + aMax.x) * 0.5f, (aMin.y + aMax.y) * 0.5f),
                            36.0f, toU32(accent, 0.72f));
 
+            draw->PushClipRect(cMin, cMax, true);
             ImGui::PushFont(fontBodyBold_);
-            draw->AddText(ImVec2(cMin.x + 14.0f, aMax.y + 12.0f), toU32(text), toUpperCopy(sys.displayName).c_str());
+            const std::string cardTitle = toUpperCopy(sysCount > 4 ? sys.shortName : sys.displayName);
+            draw->AddText(ImVec2(cMin.x + 12.0f, aMax.y + 10.0f), toU32(text), cardTitle.c_str());
             ImGui::PopFont();
 
             ImGui::PushFont(fontSmall_);
-            const std::string sub = "roms/" + sys.romSubdir + "/  \xC2\xB7  " + (sysCoreOk ? "CORE PRONTO" : "AGUARDANDO CORE");
-            draw->AddText(ImVec2(cMin.x + 14.0f, cMax.y - 26.0f), toU32(sysCoreOk ? success : warning), sub.c_str());
+            const std::string sub = (sysCount > 4)
+                ? ("roms/" + sys.romSubdir + "/  \xC2\xB7  " + (sysCoreOk ? "OK" : "PEND."))
+                : ("roms/" + sys.romSubdir + "/  \xC2\xB7  " + (sysCoreOk ? "CORE PRONTO" : "AGUARDANDO CORE"));
+            draw->AddText(ImVec2(cMin.x + 12.0f, cMax.y - 24.0f), toU32(sysCoreOk ? success : warning), sub.c_str());
             ImGui::PopFont();
+            draw->PopClipRect();
         }
     }
 }
@@ -1870,6 +1924,11 @@ void App::renderCoresTab() {
         const auto rpcs3Dir = std::filesystem::path(config_.emulatorsDir) / "rpcs3";
         openFolderWithToast(rpcs3Dir, rpcs3Dir.string());
     }
+    ImGui::SameLine();
+    if (ImGui::Button("Abrir emulators/eden/", ImVec2(184, 28))) {
+        const auto edenDir = std::filesystem::path(config_.emulatorsDir) / "eden";
+        openFolderWithToast(edenDir, edenDir.string());
+    }
 
     if (downloading || downloader_.progress() > 0.0f) {
         ImGui::Spacing();
@@ -1888,7 +1947,7 @@ void App::renderCoresTab() {
 
         for (const auto& sys : getSupportedSystems()) {
             const auto found = sys.isExternalLauncher
-                ? findExternalEmulator(sys, config_.rpcs3Path, config_.emulatorsDir)
+                ? resolveExternalEmulatorPath(sys)
                 : findCoreBinary(sys, config_.coresDir);
             ImGui::TableNextRow(0, 48.0f);
             ImGui::TableSetColumnIndex(0);
@@ -1904,7 +1963,8 @@ void App::renderCoresTab() {
             if (!found.empty()) {
                 ImGui::TextUnformatted(found.filename().string().c_str());
             } else if (sys.isExternalLauncher) {
-                ImGui::Text("rpcs3%s", executableExtension().c_str());
+                const char* emuExe = (sys.id == SystemId::Switch) ? "eden" : "rpcs3";
+                ImGui::Text("%s%s", emuExe, executableExtension().c_str());
             } else {
                 ImGui::Text("%s%s", sys.coreCandidates.front().c_str(), coreSharedLibExtension().c_str());
             }
@@ -1913,15 +1973,21 @@ void App::renderCoresTab() {
             if (sys.id == SystemId::PS2) {
                 ImGui::TextColored(hasPs2Bios(config_.systemDir) ? success : warning, "%s",
                                    hasPs2Bios(config_.systemDir) ? "BIOS PS2 detectada em system/." : sys.biosHint.c_str());
-            } else if (sys.id == SystemId::PS3) {
+            } else if (sys.id == SystemId::PS3 || sys.id == SystemId::Switch) {
                 ImGui::TextDisabled("%s", sys.biosHint.c_str());
             }
             ImGui::TableSetColumnIndex(5);
             ImGui::PushID(static_cast<int>(sys.id));
             if (sys.isExternalLauncher) {
                 ImGui::BeginDisabled(downloading);
-                if (ImGui::Button(found.empty() ? "Baixar RPCS3" : "Atualizar", ImVec2(-1, 28))) {
-                    downloader_.downloadRpcs3Async(config_.emulatorsDir);
+                if (sys.id == SystemId::Switch) {
+                    if (ImGui::Button(found.empty() ? "Baixar Eden" : "Atualizar", ImVec2(-1, 28))) {
+                        downloader_.downloadEdenAsync(config_.emulatorsDir);
+                    }
+                } else {
+                    if (ImGui::Button(found.empty() ? "Baixar RPCS3" : "Atualizar", ImVec2(-1, 28))) {
+                        downloader_.downloadRpcs3Async(config_.emulatorsDir);
+                    }
                 }
                 ImGui::EndDisabled();
             } else {
@@ -2105,12 +2171,15 @@ void App::renderSettingsTab() {
     dirRow("Pasta de Cores", "Abrir##cores", coresDirBuf_, sizeof(coresDirBuf_));
     dirRow("Pasta System/BIOS", "Abrir##system", systemDirBuf_, sizeof(systemDirBuf_));
     dirRow("Pasta de Saves", "Abrir##saves", savesDirBuf_, sizeof(savesDirBuf_));
-    dirRow("Pasta de Emuladores (PS3)", "Abrir##emu", emulatorsDirBuf_, sizeof(emulatorsDirBuf_));
+    dirRow("Pasta de Emuladores (PS3 / Switch)", "Abrir##emu", emulatorsDirBuf_, sizeof(emulatorsDirBuf_));
     ImGui::SetNextItemWidth(420.0f);
     ImGui::InputTextWithHint("Caminho do RPCS3 (opcional)", "Ex.: C:\\Emuladores\\rpcs3\\rpcs3.exe", rpcs3PathBuf_, sizeof(rpcs3PathBuf_));
     ImGui::SetNextItemWidth(420.0f);
+    ImGui::InputTextWithHint("Caminho do Switch / Eden (opcional)", "Ex.: C:\\Emuladores\\eden\\eden.exe", switchPathBuf_, sizeof(switchPathBuf_));
+    ImGui::SetNextItemWidth(420.0f);
     ImGui::InputText("Host RetroAchievements", raHostBuf_, sizeof(raHostBuf_));
     ImGui::Checkbox("Iniciar RPCS3 sem interface (--no-gui)", &config_.rpcs3NoGui);
+    ImGui::Checkbox("Iniciar Switch em tela cheia (-f)", &config_.switchFullscreen);
     ImGui::Checkbox("Silenciar Audio", &config_.audioMuted);
     ImGui::Checkbox("Login automatico no RA", &config_.raAutoLogin);
 
@@ -2252,6 +2321,7 @@ void App::renderSettingsTab() {
         config_.savesDir = savesDirBuf_;
         config_.emulatorsDir = emulatorsDirBuf_;
         config_.rpcs3Path = rpcs3PathBuf_;
+        config_.switchPath = switchPathBuf_;
         config_.raHost = raHostBuf_;
         host_.setDirectories(config_.systemDir, config_.savesDir);
         ra_.setHost(config_.raHost);

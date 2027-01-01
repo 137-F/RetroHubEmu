@@ -74,6 +74,7 @@ private:
     void appendLog(const std::string& line);
     void saveConfigIfTokenChanged();
     std::string resolveGameTitle(const SystemInfo& sys, const std::filesystem::path& romPath) const;
+    std::filesystem::path resolveExternalEmulatorPath(const SystemInfo& sys) const;
 
     std::filesystem::path configPath_;
     std::filesystem::path initialRom_;
@@ -143,6 +144,7 @@ private:
     char savesDirBuf_[256] = {};
     char emulatorsDirBuf_[256] = {};
     char rpcs3PathBuf_[512] = {};
+    char switchPathBuf_[512] = {};
     char customIconPathBuf_[512] = {};
     std::string statsSelectedKey_;
     char statsNotesBuf_[512] = {};

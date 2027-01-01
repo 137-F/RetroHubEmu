@@ -21,6 +21,8 @@ struct AppConfig {
     std::string emulatorsDir = "emulators";
     std::string rpcs3Path;
     bool rpcs3NoGui = true;
+    std::string switchPath;
+    bool switchFullscreen = true;
 
     int windowWidth = 1280;
     int windowHeight = 760;

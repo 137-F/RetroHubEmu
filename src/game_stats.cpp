@@ -34,9 +34,10 @@ std::string systemKeyPrefix(SystemId sys) {
         case SystemId::GBA:  return "GBA";
         case SystemId::PS2:  return "PS2";
         case SystemId::N3DS: return "3DS";
-        case SystemId::PS3:  return "PS3";
+        case SystemId::PS3:    return "PS3";
+        case SystemId::Switch: return "SWITCH";
         case SystemId::Unknown:
-        default:             return "UNKNOWN";
+        default:               return "UNKNOWN";
     }
 }
 
@@ -47,6 +48,7 @@ SystemId parseSystemId(const std::string& s) {
     if (lower == "ps2") return SystemId::PS2;
     if (lower == "3ds" || lower == "n3ds") return SystemId::N3DS;
     if (lower == "ps3") return SystemId::PS3;
+    if (lower == "switch" || lower == "ns" || lower == "nx") return SystemId::Switch;
     return SystemId::Unknown;
 }
 

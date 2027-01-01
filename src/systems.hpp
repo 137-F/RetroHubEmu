@@ -14,6 +14,7 @@ enum class SystemId {
     PS2,
     N3DS,
     PS3,
+    Switch,
 };
 
 struct SystemInfo {

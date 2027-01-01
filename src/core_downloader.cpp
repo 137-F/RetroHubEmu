@@ -748,4 +748,162 @@ void CoreDownloader::downloadRpcs3Async(const std::filesystem::path& emulatorsDi
     }).detach();
 }
 
+std::string CoreDownloader::edenLatestApiUrl() {
+    return "https://git.eden-emu.dev/api/v1/repos/eden-emu/eden/releases?limit=1";
+}
+
+void CoreDownloader::downloadEdenAsync(const std::filesystem::path& emulatorsDir) {
+    bool expected = false;
+    if (!busy_.compare_exchange_strong(expected, true)) {
+        return;
+    }
+    progress_.store(0.0f);
+
+    std::thread([this, emulatorsDir]() {
+        const std::filesystem::path destDir = emulatorsDir / "eden";
+        std::error_code ec;
+        std::filesystem::create_directories(destDir / "user" / "keys", ec);
+
+        setStatus("Consultando ultima versao oficial do Eden (Switch)...");
+        log("Consultando release Eden: " + edenLatestApiUrl());
+        std::string json;
+        CURL* apiCurl = curl_easy_init();
+        if (!apiCurl) {
+            setStatus("Erro: Falha ao inicializar libcurl.");
+            log("Eden: Falha ao inicializar libcurl.");
+            pushNotification("Erro Eden", "Falha ao inicializar libcurl.", true);
+            busy_.store(false);
+            return;
+        }
+        char apiErrBuf[CURL_ERROR_SIZE] = {};
+        curl_easy_setopt(apiCurl, CURLOPT_URL, edenLatestApiUrl().c_str());
+        curl_easy_setopt(apiCurl, CURLOPT_USERAGENT, "RetroHubEmu/0.1 (eden-downloader)");
+        curl_easy_setopt(apiCurl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(apiCurl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(apiCurl, CURLOPT_ERRORBUFFER, apiErrBuf);
+#if defined(_WIN32)
+        curl_easy_setopt(apiCurl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NO_REVOKE);
+#endif
+        curl_easy_setopt(apiCurl, CURLOPT_WRITEFUNCTION, writeStringCallback);
+        curl_easy_setopt(apiCurl, CURLOPT_WRITEDATA, &json);
+        curl_easy_setopt(apiCurl, CURLOPT_TIMEOUT, 20L);
+        const CURLcode apiRes = curl_easy_perform(apiCurl);
+        long apiCode = 0;
+        curl_easy_getinfo(apiCurl, CURLINFO_RESPONSE_CODE, &apiCode);
+        curl_easy_cleanup(apiCurl);
+
+        if (apiRes != CURLE_OK || apiCode >= 400) {
+            const std::string detail = (apiErrBuf[0] != '\0') ? std::string(apiErrBuf) : std::string(curl_easy_strerror(apiRes));
+            const std::string err = "Falha ao consultar Eden Releases (HTTP " + std::to_string(apiCode) + "): " + detail;
+            setStatus("Erro: " + err);
+            log("Eden: " + err);
+            pushNotification("Erro Eden (Switch)", err, true);
+            busy_.store(false);
+            return;
+        }
+
+#if defined(_WIN32)
+        // Always use MSVC standard build (compatible with Ivy Bridge i7-3770 without AVX2)
+        const std::string assetUrl = findFirstAssetUrl(json, "amd64-msvc-standard.zip");
+        const std::filesystem::path dlPath = destDir / "eden_latest.zip";
+#else
+        std::string assetUrl = findFirstAssetUrl(json, "legacy-gcc-standard.AppImage");
+        if (assetUrl.empty()) {
+            assetUrl = findFirstAssetUrl(json, "amd64-gcc-standard.AppImage");
+        }
+        const std::filesystem::path dlPath = destDir / "eden";
+#endif
+        if (assetUrl.empty()) {
+            const std::string err = "Nao foi possivel localizar o pacote do Eden na release.";
+            setStatus("Erro: " + err);
+            log("Eden: " + err);
+            pushNotification("Erro Eden (Switch)", err, true);
+            busy_.store(false);
+            return;
+        }
+
+        setStatus("Baixando Eden (Nintendo Switch)...");
+        log("Iniciando download Eden: " + assetUrl);
+        std::ofstream out(dlPath, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            const std::string err = "Nao foi possivel gravar em " + destDir.string();
+            setStatus("Erro: " + err);
+            log("Eden: " + err);
+            pushNotification("Erro Eden (Switch)", err, true);
+            busy_.store(false);
+            return;
+        }
+
+        char errBuf[CURL_ERROR_SIZE] = {};
+        CURL* curl = curl_easy_init();
+        ProgressContext pctx{&progress_, 0, 1};
+        curl_easy_setopt(curl, CURLOPT_URL, assetUrl.c_str());
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "RetroHubEmu/0.1 (eden-downloader)");
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
+#if defined(_WIN32)
+        curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NO_REVOKE);
+#endif
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeFileCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, xferProgressCallback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &pctx);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 600L);
+
+        const CURLcode res = curl_easy_perform(curl);
+        long httpCode = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+        curl_easy_cleanup(curl);
+        out.close();
+
+        if (res != CURLE_OK || httpCode >= 400) {
+            std::filesystem::remove(dlPath, ec);
+            const std::string detail = (errBuf[0] != '\0') ? std::string(errBuf) : std::string(curl_easy_strerror(res));
+            const std::string err = "Download do Eden falhou (HTTP " + std::to_string(httpCode) + "): " + detail;
+            setStatus("Erro: " + err);
+            log("Eden: " + err);
+            pushNotification("Erro Eden (Switch)", err, true);
+            busy_.store(false);
+            return;
+        }
+
+#if defined(_WIN32)
+        setStatus("Extraindo Eden (Nintendo Switch)...");
+        std::string extractErr;
+        if (!extractZipFile(dlPath, destDir, extractErr)) {
+            std::filesystem::remove(dlPath, ec);
+            setStatus("Erro: " + extractErr);
+            log("Eden: " + extractErr);
+            pushNotification("Erro ao extrair Eden", extractErr, true);
+            busy_.store(false);
+            return;
+        }
+        std::filesystem::remove(dlPath, ec);
+        if (!std::filesystem::is_regular_file(destDir / "eden.exe", ec)) {
+            const std::string err = "Eden extraido, mas eden.exe nao foi encontrado em emulators/eden/.";
+            setStatus("Erro: " + err);
+            log("Eden: " + err);
+            pushNotification("Erro Eden (Switch)", err, true);
+            busy_.store(false);
+            return;
+        }
+#else
+        std::filesystem::permissions(
+            dlPath,
+            std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec,
+            std::filesystem::perm_options::add,
+            ec
+        );
+#endif
+        progress_.store(1.0f);
+        setStatus("Eden (Switch) instalado! Coloque prod.keys em emulators/eden/user/keys/ e instale o firmware.");
+        log("Eden (Switch) instalado com sucesso em emulators/eden/.");
+        pushNotification("Eden (Switch) instalado!", "Coloque prod.keys em emulators/eden/user/keys/ e instale o firmware no Eden.", false);
+        busy_.store(false);
+    }).detach();
+}
+
 } // namespace retrohub

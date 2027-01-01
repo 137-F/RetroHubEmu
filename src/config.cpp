@@ -198,6 +198,8 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "emulators_dir" && !value.empty()) cfg.emulatorsDir = value;
         else if (key == "rpcs3_path") cfg.rpcs3Path = value;
         else if (key == "rpcs3_no_gui") cfg.rpcs3NoGui = parseBool(value, cfg.rpcs3NoGui);
+        else if (key == "switch_path") cfg.switchPath = value;
+        else if (key == "switch_fullscreen") cfg.switchFullscreen = parseBool(value, cfg.switchFullscreen);
         else if (key == "audio_muted") cfg.audioMuted = parseBool(value, cfg.audioMuted);
         else if (key == "window_width") {
             try { cfg.windowWidth = std::stoi(value); } catch (...) {}
@@ -261,7 +263,9 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "covers_dir = " << coversDir << "\n";
     out << "emulators_dir = " << emulatorsDir << "\n";
     out << "rpcs3_path = " << rpcs3Path << "\n";
-    out << "rpcs3_no_gui = " << (rpcs3NoGui ? "true" : "false") << "\n\n";
+    out << "rpcs3_no_gui = " << (rpcs3NoGui ? "true" : "false") << "\n";
+    out << "switch_path = " << switchPath << "\n";
+    out << "switch_fullscreen = " << (switchFullscreen ? "true" : "false") << "\n\n";
     out << "[Window]\n";
     out << "window_width = " << windowWidth << "\n";
     out << "window_height = " << windowHeight << "\n";
