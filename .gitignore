@@ -1,0 +1,8 @@
+build/
+config.ini
+roms/*/*
+saves/*
+system/*
+cores/*.so
+cores/*.dll
+cores/*.dylib

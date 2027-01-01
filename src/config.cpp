@@ -1,0 +1,214 @@
+#include "config.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+namespace retrohub {
+
+namespace {
+
+std::string trim(const std::string& str) {
+    const size_t first = str.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return "";
+    }
+    const size_t last = str.find_last_not_of(" \t\r\n");
+    return str.substr(first, last - first + 1);
+}
+
+bool parseBool(const std::string& val, bool fallback) {
+    if (val == "1" || val == "true" || val == "True" || val == "yes") {
+        return true;
+    }
+    if (val == "0" || val == "false" || val == "False" || val == "no") {
+        return false;
+    }
+    return fallback;
+}
+
+float parseFloat(const std::string& val, float fallback, float minVal, float maxVal) {
+    try {
+        float v = std::stof(val);
+        return std::max(minVal, std::min(maxVal, v));
+    } catch (...) {
+        return fallback;
+    }
+}
+
+bool isValidHexColor(const std::string& val) {
+    if (val.size() != 7 || val[0] != '#') {
+        return false;
+    }
+    for (size_t i = 1; i < 7; ++i) {
+        const char c = val[i];
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!hex) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+void AppConfig::applyThemePreset(int presetIndex) {
+    themePreset = presetIndex;
+    switch (presetIndex) {
+        case 0: // Obsidiana & Ouro
+            colorBg = "#0b0b0d";
+            colorPanel = "#141418";
+            colorAccent = "#c8a96e";
+            colorSecondary = "#5fb3d9";
+            colorText = "#efeae0";
+            colorSuccess = "#38c98f";
+            colorWarning = "#e5a44d";
+            colorDanger = "#e05368";
+            break;
+        case 1: // Esmeralda Imperial
+            colorBg = "#08110e";
+            colorPanel = "#101d19";
+            colorAccent = "#36d19a";
+            colorSecondary = "#d4b46a";
+            colorText = "#eaf4f0";
+            colorSuccess = "#4ce0aa";
+            colorWarning = "#eab354";
+            colorDanger = "#e35c6e";
+            break;
+        case 2: // Safira & Cobre
+            colorBg = "#090f19";
+            colorPanel = "#111b2b";
+            colorAccent = "#d4845a";
+            colorSecondary = "#59b5f7";
+            colorText = "#edf2f8";
+            colorSuccess = "#3bd19a";
+            colorWarning = "#edb053";
+            colorDanger = "#e85d75";
+            break;
+        case 3: // Ametista Real
+            colorBg = "#0e0a14";
+            colorPanel = "#191324";
+            colorAccent = "#b084f5";
+            colorSecondary = "#d4b46a";
+            colorText = "#f2ecf8";
+            colorSuccess = "#44cf9c";
+            colorWarning = "#edb255";
+            colorDanger = "#eb638a";
+            break;
+        case 4: // Rubi & Bronze
+            colorBg = "#120b0c";
+            colorPanel = "#1d1315";
+            colorAccent = "#e05a6d";
+            colorSecondary = "#c8a96e";
+            colorText = "#f5ecee";
+            colorSuccess = "#3ec994";
+            colorWarning = "#e8a84f";
+            colorDanger = "#f06565";
+            break;
+        default:
+            themePreset = 5; // Personalizado
+            break;
+    }
+}
+
+AppConfig AppConfig::load(const std::filesystem::path& path) {
+    AppConfig cfg;
+    std::ifstream in(path);
+    if (!in.is_open()) {
+        return cfg;
+    }
+
+    std::string line;
+    while (std::getline(in, line)) {
+        line = trim(line);
+        if (line.empty() || line[0] == '#' || line[0] == ';' || line[0] == '[') {
+            continue;
+        }
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = trim(line.substr(0, eq));
+        const std::string value = trim(line.substr(eq + 1));
+
+        if (key == "ra_username") cfg.raUsername = value;
+        else if (key == "ra_token") cfg.raToken = value;
+        else if (key == "ra_host" && !value.empty()) cfg.raHost = value;
+        else if (key == "ra_enabled") cfg.raEnabled = parseBool(value, cfg.raEnabled);
+        else if (key == "ra_hardcore") cfg.raHardcore = parseBool(value, cfg.raHardcore);
+        else if (key == "ra_auto_login") cfg.raAutoLogin = parseBool(value, cfg.raAutoLogin);
+        else if (key == "roms_dir" && !value.empty()) cfg.romsDir = value;
+        else if (key == "cores_dir" && !value.empty()) cfg.coresDir = value;
+        else if (key == "system_dir" && !value.empty()) cfg.systemDir = value;
+        else if (key == "saves_dir" && !value.empty()) cfg.savesDir = value;
+        else if (key == "audio_muted") cfg.audioMuted = parseBool(value, cfg.audioMuted);
+        else if (key == "window_width") {
+            try { cfg.windowWidth = std::stoi(value); } catch (...) {}
+        } else if (key == "window_height") {
+            try { cfg.windowHeight = std::stoi(value); } catch (...) {}
+        } else if (key == "theme_preset") {
+            try { cfg.themePreset = std::clamp(std::stoi(value), 0, 5); } catch (...) {}
+        } else if (key == "color_bg" && isValidHexColor(value)) cfg.colorBg = value;
+        else if (key == "color_panel" && isValidHexColor(value)) cfg.colorPanel = value;
+        else if (key == "color_accent" && isValidHexColor(value)) cfg.colorAccent = value;
+        else if (key == "color_secondary" && isValidHexColor(value)) cfg.colorSecondary = value;
+        else if (key == "color_text" && isValidHexColor(value)) cfg.colorText = value;
+        else if (key == "color_success" && isValidHexColor(value)) cfg.colorSuccess = value;
+        else if (key == "color_warning" && isValidHexColor(value)) cfg.colorWarning = value;
+        else if (key == "color_danger" && isValidHexColor(value)) cfg.colorDanger = value;
+        else if (key == "ui_scale") cfg.uiScale = parseFloat(value, cfg.uiScale, 0.85f, 1.40f);
+        else if (key == "ui_rounding") cfg.uiRounding = parseFloat(value, cfg.uiRounding, 0.0f, 16.0f);
+        else if (key == "sidebar_width") cfg.sidebarWidth = parseFloat(value, cfg.sidebarWidth, 190.0f, 320.0f);
+        else if (key == "border_thickness") cfg.borderThickness = parseFloat(value, cfg.borderThickness, 0.0f, 2.0f);
+        else if (key == "panel_opacity") cfg.panelOpacity = parseFloat(value, cfg.panelOpacity, 0.70f, 1.00f);
+        else if (key == "show_system_badges") cfg.showSystemBadges = parseBool(value, cfg.showSystemBadges);
+        else if (key == "show_status_footer") cfg.showStatusFooter = parseBool(value, cfg.showStatusFooter);
+        else if (key == "compact_table") cfg.compactTable = parseBool(value, cfg.compactTable);
+    }
+    return cfg;
+}
+
+bool AppConfig::save(const std::filesystem::path& path) const {
+    std::ofstream out(path, std::ios::trunc);
+    if (!out.is_open()) {
+        return false;
+    }
+
+    out << "# RetroHubEmu Configuration\n";
+    out << "# Note: password is never saved; only the RetroAchievements session token is stored.\n\n";
+    out << "[RetroAchievements]\n";
+    out << "ra_enabled = " << (raEnabled ? "true" : "false") << "\n";
+    out << "ra_username = " << raUsername << "\n";
+    out << "ra_token = " << raToken << "\n";
+    out << "ra_host = " << raHost << "\n";
+    out << "ra_hardcore = " << (raHardcore ? "true" : "false") << "\n";
+    out << "ra_auto_login = " << (raAutoLogin ? "true" : "false") << "\n\n";
+    out << "[Paths]\n";
+    out << "roms_dir = " << romsDir << "\n";
+    out << "cores_dir = " << coresDir << "\n";
+    out << "system_dir = " << systemDir << "\n";
+    out << "saves_dir = " << savesDir << "\n\n";
+    out << "[Window]\n";
+    out << "window_width = " << windowWidth << "\n";
+    out << "window_height = " << windowHeight << "\n";
+    out << "audio_muted = " << (audioMuted ? "true" : "false") << "\n\n";
+    out << "[Appearance]\n";
+    out << "theme_preset = " << themePreset << "\n";
+    out << "color_bg = " << colorBg << "\n";
+    out << "color_panel = " << colorPanel << "\n";
+    out << "color_accent = " << colorAccent << "\n";
+    out << "color_secondary = " << colorSecondary << "\n";
+    out << "color_text = " << colorText << "\n";
+    out << "color_success = " << colorSuccess << "\n";
+    out << "color_warning = " << colorWarning << "\n";
+    out << "color_danger = " << colorDanger << "\n";
+    out << "ui_scale = " << uiScale << "\n";
+    out << "ui_rounding = " << uiRounding << "\n";
+    out << "sidebar_width = " << sidebarWidth << "\n";
+    out << "border_thickness = " << borderThickness << "\n";
+    out << "panel_opacity = " << panelOpacity << "\n";
+    out << "show_system_badges = " << (showSystemBadges ? "true" : "false") << "\n";
+    out << "show_status_footer = " << (showStatusFooter ? "true" : "false") << "\n";
+    out << "compact_table = " << (compactTable ? "true" : "false") << "\n";
+    return out.good();
+}
+
+} // namespace retrohub
