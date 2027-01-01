@@ -74,6 +74,9 @@ int runSelfTest() {
         const std::string ps2Url = CoreDownloader::buildCoreDownloadUrl(CoreDownloader::preferredCoreName(SystemId::PS2));
         check(ps2Url.find("pcsx2_libretro") != std::string::npos && ps2Url.find("buildbot.libretro.com") != std::string::npos,
               "URL automatica do core PS2 (pcsx2_libretro)");
+        const std::string rpcs3Api = CoreDownloader::rpcs3LatestApiUrl();
+        check(rpcs3Api.find("RPCS3/rpcs3-binaries-") != std::string::npos,
+              "URL automatica de release do RPCS3 (GitHub API)");
     }
 
     return failures == 0 ? 0 : 1;

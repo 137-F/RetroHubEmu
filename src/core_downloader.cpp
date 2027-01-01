@@ -240,4 +240,181 @@ void CoreDownloader::downloadAllMissingAsync(const std::filesystem::path& coresD
     }).detach();
 }
 
+namespace {
+
+size_t writeStringCallback(void* ptr, size_t size, size_t nmemb, void* userdata) {
+    const size_t bytes = size * nmemb;
+    static_cast<std::string*>(userdata)->append(static_cast<const char*>(ptr), bytes);
+    return bytes;
+}
+
+std::string findFirstAssetUrl(const std::string& json, const std::string& requiredSuffix) {
+    const std::string key = "\"browser_download_url\"";
+    size_t pos = 0;
+    while ((pos = json.find(key, pos)) != std::string::npos) {
+        const size_t q1 = json.find('"', json.find(':', pos));
+        if (q1 == std::string::npos) break;
+        const size_t q2 = json.find('"', q1 + 1);
+        if (q2 == std::string::npos) break;
+        const std::string url = json.substr(q1 + 1, q2 - q1 - 1);
+        if (url.size() >= requiredSuffix.size() &&
+            url.compare(url.size() - requiredSuffix.size(), requiredSuffix.size(), requiredSuffix) == 0) {
+            return url;
+        }
+        pos = q2 + 1;
+    }
+    return "";
+}
+
+bool extract7zToDir(const std::filesystem::path& archivePath, const std::filesystem::path& destDir, std::string& outError) {
+#if defined(_WIN32)
+    // Try built-in Windows tar.exe (libarchive) first, then 7z CLI if installed
+    const std::string tarCmd = "tar -xf \"" + archivePath.string() + "\" -C \"" + destDir.string() + "\"";
+    if (std::system(tarCmd.c_str()) == 0) {
+        return true;
+    }
+    const std::string sevenCmd = "7z x -y \"" + archivePath.string() + "\" -o\"" + destDir.string() + "\"";
+    if (std::system(sevenCmd.c_str()) == 0) {
+        return true;
+    }
+    outError = "RPCS3 baixado em " + archivePath.string() + ". Extraia com 7-Zip ou WinRAR para essa mesma pasta.";
+    return false;
+#else
+    const std::string cmd = "7z x -y \"" + archivePath.string() + "\" -o\"" + destDir.string() + "\"";
+    if (std::system(cmd.c_str()) == 0) {
+        return true;
+    }
+    outError = "Falha ao extrair " + archivePath.filename().string() + " (instale p7zip).";
+    return false;
+#endif
+}
+
+} // namespace
+
+std::string CoreDownloader::rpcs3LatestApiUrl() {
+#if defined(_WIN32)
+    return "https://api.github.com/repos/RPCS3/rpcs3-binaries-win/releases/latest";
+#else
+    return "https://api.github.com/repos/RPCS3/rpcs3-binaries-linux/releases/latest";
+#endif
+}
+
+void CoreDownloader::downloadRpcs3Async(const std::filesystem::path& emulatorsDir) {
+    bool expected = false;
+    if (!busy_.compare_exchange_strong(expected, true)) {
+        return;
+    }
+    progress_.store(0.0f);
+
+    std::thread([this, emulatorsDir]() {
+        const std::filesystem::path destDir = emulatorsDir / "rpcs3";
+        std::error_code ec;
+        std::filesystem::create_directories(destDir, ec);
+
+        setStatus("Consultando ultima versao oficial do RPCS3 no GitHub...");
+        std::string json;
+        CURL* apiCurl = curl_easy_init();
+        if (!apiCurl) {
+            setStatus("Erro ao inicializar libcurl.");
+            pushNotification("Erro RPCS3", "Falha ao inicializar libcurl.", true);
+            busy_.store(false);
+            return;
+        }
+        curl_easy_setopt(apiCurl, CURLOPT_URL, rpcs3LatestApiUrl().c_str());
+        curl_easy_setopt(apiCurl, CURLOPT_USERAGENT, "RetroHubEmu/0.1 (rpcs3-downloader)");
+        curl_easy_setopt(apiCurl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(apiCurl, CURLOPT_WRITEFUNCTION, writeStringCallback);
+        curl_easy_setopt(apiCurl, CURLOPT_WRITEDATA, &json);
+        curl_easy_setopt(apiCurl, CURLOPT_TIMEOUT, 20L);
+        const CURLcode apiRes = curl_easy_perform(apiCurl);
+        long apiCode = 0;
+        curl_easy_getinfo(apiCurl, CURLINFO_RESPONSE_CODE, &apiCode);
+        curl_easy_cleanup(apiCurl);
+
+        if (apiRes != CURLE_OK || apiCode >= 400) {
+            const std::string err = "Falha ao consultar GitHub Releases (HTTP " + std::to_string(apiCode) + ").";
+            setStatus("Erro: " + err);
+            pushNotification("Erro RPCS3", err, true);
+            busy_.store(false);
+            return;
+        }
+
+#if defined(_WIN32)
+        const std::string assetUrl = findFirstAssetUrl(json, ".7z");
+        const std::filesystem::path dlPath = destDir / "rpcs3_latest.7z";
+#else
+        const std::string assetUrl = findFirstAssetUrl(json, ".AppImage");
+        const std::filesystem::path dlPath = destDir / "rpcs3";
+#endif
+        if (assetUrl.empty()) {
+            const std::string err = "Nao foi possivel localizar o pacote do RPCS3 na release.";
+            setStatus("Erro: " + err);
+            pushNotification("Erro RPCS3", err, true);
+            busy_.store(false);
+            return;
+        }
+
+        setStatus("Baixando RPCS3 oficial...");
+        std::ofstream out(dlPath, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            const std::string err = "Nao foi possivel gravar em " + destDir.string();
+            setStatus("Erro: " + err);
+            pushNotification("Erro RPCS3", err, true);
+            busy_.store(false);
+            return;
+        }
+
+        CURL* curl = curl_easy_init();
+        ProgressContext pctx{&progress_, 0, 1};
+        curl_easy_setopt(curl, CURLOPT_URL, assetUrl.c_str());
+        curl_easy_setopt(curl, CURLOPT_USERAGENT, "RetroHubEmu/0.1 (rpcs3-downloader)");
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeFileCallback);
+        curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out);
+        curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+        curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, xferProgressCallback);
+        curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &pctx);
+        curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 600L);
+
+        const CURLcode res = curl_easy_perform(curl);
+        long httpCode = 0;
+        curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &httpCode);
+        curl_easy_cleanup(curl);
+        out.close();
+
+        if (res != CURLE_OK || httpCode >= 400) {
+            std::filesystem::remove(dlPath, ec);
+            const std::string err = "Download do RPCS3 falhou (HTTP " + std::to_string(httpCode) + ").";
+            setStatus("Erro: " + err);
+            pushNotification("Erro RPCS3", err, true);
+            busy_.store(false);
+            return;
+        }
+
+#if defined(_WIN32)
+        setStatus("Extraindo RPCS3...");
+        std::string extractErr;
+        if (!extract7zToDir(dlPath, destDir, extractErr)) {
+            setStatus(extractErr);
+            pushNotification("Extracao manual necessaria", extractErr, false);
+            busy_.store(false);
+            return;
+        }
+        std::filesystem::remove(dlPath, ec);
+#else
+        std::filesystem::permissions(
+            dlPath,
+            std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec,
+            std::filesystem::perm_options::add,
+            ec
+        );
+#endif
+        progress_.store(1.0f);
+        setStatus("RPCS3 instalado em emulators/rpcs3/! Instale o firmware PS3UPDAT.PUP no RPCS3.");
+        pushNotification("RPCS3 instalado!", "Agora instale o firmware PS3UPDAT.PUP dentro do RPCS3.", false);
+        busy_.store(false);
+    }).detach();
+}
+
 } // namespace retrohub

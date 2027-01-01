@@ -1650,9 +1650,11 @@ void App::renderCoresTab() {
             ImGui::TableSetColumnIndex(5);
             ImGui::PushID(static_cast<int>(sys.id));
             if (sys.isExternalLauncher) {
-                if (ImGui::Button("Abrir Site", ImVec2(-1, 28))) {
-                    openUrlInBrowser("https://rpcs3.net/download");
+                ImGui::BeginDisabled(downloading);
+                if (ImGui::Button(found.empty() ? "Baixar RPCS3" : "Atualizar", ImVec2(-1, 28))) {
+                    downloader_.downloadRpcs3Async(config_.emulatorsDir);
                 }
+                ImGui::EndDisabled();
             } else {
                 ImGui::BeginDisabled(downloading);
                 if (ImGui::Button(found.empty() ? "Baixar" : "Atualizar", ImVec2(-1, 28))) {

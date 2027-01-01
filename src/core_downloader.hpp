@@ -26,6 +26,7 @@ public:
 
     static std::string buildCoreDownloadUrl(const std::string& coreBaseName);
     static std::string preferredCoreName(SystemId id);
+    static std::string rpcs3LatestApiUrl();
 
     bool isDownloading() const { return busy_.load(); }
     float progress() const { return progress_.load(); }
@@ -33,6 +34,7 @@ public:
 
     void downloadCoreAsync(const SystemInfo& sys, const std::filesystem::path& coresDir);
     void downloadAllMissingAsync(const std::filesystem::path& coresDir);
+    void downloadRpcs3Async(const std::filesystem::path& emulatorsDir);
 
     std::vector<DownloadNotification> takeNotifications();
 
