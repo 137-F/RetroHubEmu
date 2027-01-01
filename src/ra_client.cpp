@@ -331,6 +331,9 @@ void RaClient::handleServerCall(const rc_api_request_t* request, rc_client_serve
             curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
             curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
             curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+#if defined(_WIN32)
+            curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NO_REVOKE);
+#endif
 
             if (!postData.empty()) {
                 curl_easy_setopt(curl, CURLOPT_POST, 1L);

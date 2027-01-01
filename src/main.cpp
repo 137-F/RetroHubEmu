@@ -6,11 +6,117 @@
 #include "rpcs3_config.hpp"
 #include "systems.hpp"
 
+#include <zlib.h>
+
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
+
+void appendU16LE(std::vector<uint8_t>& buf, uint16_t v) {
+    buf.push_back(static_cast<uint8_t>(v & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+}
+
+void appendU32LE(std::vector<uint8_t>& buf, uint32_t v) {
+    buf.push_back(static_cast<uint8_t>(v & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 8) & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 16) & 0xFF));
+    buf.push_back(static_cast<uint8_t>((v >> 24) & 0xFF));
+}
+
+bool writeDeflateZip(const std::filesystem::path& zipPath,
+                     const std::string& entryName,
+                     const std::string& payload) {
+    std::vector<uint8_t> compressed(payload.size() + 64);
+    z_stream zs{};
+    if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+        return false;
+    }
+    zs.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(payload.data()));
+    zs.avail_in = static_cast<uInt>(payload.size());
+    zs.next_out = compressed.data();
+    zs.avail_out = static_cast<uInt>(compressed.size());
+    const int dret = deflate(&zs, Z_FINISH);
+    const size_t compSize = zs.total_out;
+    deflateEnd(&zs);
+    if (dret != Z_STREAM_END) {
+        return false;
+    }
+    compressed.resize(compSize);
+
+    const uint32_t crc = static_cast<uint32_t>(
+        crc32(0L, reinterpret_cast<const Bytef*>(payload.data()), static_cast<uInt>(payload.size())));
+
+    std::vector<uint8_t> zip;
+    // Local file header
+    appendU32LE(zip, 0x04034b50U);
+    appendU16LE(zip, 20);
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 8); // DEFLATE
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 0);
+    appendU32LE(zip, crc);
+    appendU32LE(zip, static_cast<uint32_t>(compSize));
+    appendU32LE(zip, static_cast<uint32_t>(payload.size()));
+    appendU16LE(zip, static_cast<uint16_t>(entryName.size()));
+    appendU16LE(zip, 0);
+    zip.insert(zip.end(), entryName.begin(), entryName.end());
+    zip.insert(zip.end(), compressed.begin(), compressed.end());
+
+    const uint32_t cdOffset = static_cast<uint32_t>(zip.size());
+    // Central directory header
+    appendU32LE(zip, 0x02014b50U);
+    appendU16LE(zip, 20);
+    appendU16LE(zip, 20);
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 8); // DEFLATE
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 0);
+    appendU32LE(zip, crc);
+    appendU32LE(zip, static_cast<uint32_t>(compSize));
+    appendU32LE(zip, static_cast<uint32_t>(payload.size()));
+    appendU16LE(zip, static_cast<uint16_t>(entryName.size()));
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 0);
+    appendU32LE(zip, 0);
+    appendU32LE(zip, 0);
+    zip.insert(zip.end(), entryName.begin(), entryName.end());
+
+    const uint32_t cdSize = static_cast<uint32_t>(zip.size()) - cdOffset;
+    // End of central directory
+    appendU32LE(zip, 0x06054b50U);
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 0);
+    appendU16LE(zip, 1);
+    appendU16LE(zip, 1);
+    appendU32LE(zip, cdSize);
+    appendU32LE(zip, cdOffset);
+    appendU16LE(zip, 0);
+
+    std::ofstream out(zipPath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        return false;
+    }
+    out.write(reinterpret_cast<const char*>(zip.data()), static_cast<std::streamsize>(zip.size()));
+    out.flush();
+    return out.good();
+}
 
 int runSelfTest() {
     using namespace retrohub;
@@ -124,6 +230,31 @@ int runSelfTest() {
         const std::string rpcs3Api = CoreDownloader::rpcs3LatestApiUrl();
         check(rpcs3Api.find("RPCS3/rpcs3-binaries-") != std::string::npos,
               "URL automatica de release do RPCS3 (GitHub API)");
+
+        const std::filesystem::path accentDir = std::filesystem::path("/tmp/retrohub_\xC3\x81rea de Trabalho_test");
+        std::error_code ec;
+        std::filesystem::remove_all(accentDir, ec);
+        std::filesystem::create_directories(accentDir, ec);
+        const std::filesystem::path goodZip = accentDir / "core_test.zip";
+        const std::filesystem::path outDir = accentDir / "cores";
+        const std::string expectedPayload = "RetroHubEmu DEFLATE payload with repeated data: 1234567890 1234567890 1234567890";
+        std::string zipErr;
+        const bool zipCreated = writeDeflateZip(goodZip, "dummy_core.dll", expectedPayload);
+        const bool extractedOk = zipCreated && CoreDownloader::extractZipFile(goodZip, outDir, zipErr);
+        std::string extractedContent;
+        if (extractedOk) {
+            std::ifstream ein(outDir / "dummy_core.dll", std::ios::binary);
+            extractedContent.assign((std::istreambuf_iterator<char>(ein)), std::istreambuf_iterator<char>());
+        }
+        check(extractedOk && extractedContent == expectedPayload,
+              "CoreDownloader extractZipFile (DEFLATE em pasta com acentos e espacos)");
+
+        const std::filesystem::path slipZip = accentDir / "slip_test.zip";
+        std::string slipErr;
+        const bool slipCreated = writeDeflateZip(slipZip, "../escape.dll", "evil");
+        const bool slipBlocked = slipCreated && !CoreDownloader::extractZipFile(slipZip, outDir, slipErr);
+        check(slipBlocked, "CoreDownloader extractZipFile (rejeita Zip Slip '../')");
+        std::filesystem::remove_all(accentDir, ec);
     }
 
     {
@@ -190,6 +321,7 @@ void printHelp() {
 int main(int argc, char** argv) {
     std::filesystem::path configPath = "config.ini";
     std::filesystem::path romPath;
+    bool explicitConfig = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -204,8 +336,36 @@ int main(int argc, char** argv) {
             romPath = argv[++i];
         } else if (arg == "--config" && i + 1 < argc) {
             configPath = argv[++i];
+            explicitConfig = true;
         }
     }
+
+#if defined(_WIN32)
+    {
+        std::error_code ec;
+        if (!romPath.empty() && romPath.is_relative()) {
+            romPath = std::filesystem::absolute(romPath, ec);
+        }
+        if (explicitConfig && configPath.is_relative()) {
+            configPath = std::filesystem::absolute(configPath, ec);
+        }
+        std::wstring moduleBuf(MAX_PATH, L'\0');
+        DWORD len = GetModuleFileNameW(nullptr, moduleBuf.data(), static_cast<DWORD>(moduleBuf.size()));
+        if (len >= moduleBuf.size()) {
+            moduleBuf.resize(32768);
+            len = GetModuleFileNameW(nullptr, moduleBuf.data(), static_cast<DWORD>(moduleBuf.size()));
+        }
+        if (len > 0) {
+            moduleBuf.resize(len);
+            const std::filesystem::path exeDir = std::filesystem::path(moduleBuf).parent_path();
+            if (!exeDir.empty()) {
+                SetCurrentDirectoryW(exeDir.c_str());
+            }
+        }
+    }
+#else
+    (void)explicitConfig;
+#endif
 
     retrohub::App app(configPath, romPath);
     if (!app.init()) {

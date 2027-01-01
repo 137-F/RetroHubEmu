@@ -8,6 +8,7 @@ set(CMAKE_C_STANDARD 99)
 find_package(SDL2 REQUIRED)
 find_package(OpenGL REQUIRED)
 find_package(CURL REQUIRED)
+find_package(ZLIB REQUIRED)
 find_package(Threads REQUIRED)
 
 # --- rcheevos (Official RetroAchievements C library) ---
@@ -84,6 +85,7 @@ target_link_libraries(RetroHubEmu PRIVATE
     ${RETROHUB_SDL2_LIBS}
     OpenGL::GL
     CURL::libcurl
+    ZLIB::ZLIB
     Threads::Threads
     ${CMAKE_DL_LIBS}
 )

@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -18,6 +19,8 @@ struct DownloadNotification {
 
 class CoreDownloader {
 public:
+    using LogFunc = std::function<void(const std::string& line)>;
+
     CoreDownloader() = default;
     ~CoreDownloader();
 
@@ -27,6 +30,11 @@ public:
     static std::string buildCoreDownloadUrl(const std::string& coreBaseName);
     static std::string preferredCoreName(SystemId id);
     static std::string rpcs3LatestApiUrl();
+    static bool extractZipFile(const std::filesystem::path& zipPath,
+                               const std::filesystem::path& destDir,
+                               std::string& outError);
+
+    void setLogCallback(LogFunc cb);
 
     bool isDownloading() const { return busy_.load(); }
     float progress() const { return progress_.load(); }
@@ -43,11 +51,13 @@ private:
                                int itemIndex, int itemCount, std::string& outError);
     void setStatus(const std::string& text);
     void pushNotification(const std::string& title, const std::string& subtitle, bool isError);
+    void log(const std::string& line);
 
     std::atomic<bool> busy_{false};
     std::atomic<bool> shuttingDown_{false};
     std::atomic<float> progress_{0.0f};
     mutable std::mutex mutex_;
+    LogFunc logCb_;
     std::string statusText_ = "Pronto para baixar cores oficiais do Libretro Buildbot.";
     std::vector<DownloadNotification> notifications_;
 };

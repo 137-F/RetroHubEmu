@@ -40,4 +40,23 @@ Get-ChildItem "build-win\Release\*.dll" -ErrorAction SilentlyContinue | Copy-Ite
 Copy-Item "assets" "dist-win\assets" -Recurse -Force
 Copy-Item "README.md" "dist-win\" -Force
 
+Write-Host "Baixando cores libretro (SNES, GBA, PS2, 3DS) para dist-win\cores\..." -ForegroundColor Yellow
+$baseUrl = "https://buildbot.libretro.com/nightly/windows/x86_64/latest"
+$cores = @("snes9x_libretro", "mgba_libretro", "pcsx2_libretro", "azahar_libretro")
+foreach ($core in $cores) {
+    $dllPath = Join-Path "dist-win\cores" "$core.dll"
+    if (Test-Path -LiteralPath $dllPath) {
+        Write-Host "  [OK] $core.dll ja presente" -ForegroundColor DarkGray
+        continue
+    }
+    $zipPath = Join-Path "dist-win\cores" "$core.dll.zip"
+    Write-Host "  Baixando $core.dll.zip..."
+    Invoke-WebRequest -Uri "$baseUrl/$core.dll.zip" -OutFile $zipPath -UserAgent "RetroHubEmu/0.1"
+    Expand-Archive -LiteralPath $zipPath -DestinationPath "dist-win\cores" -Force
+    Remove-Item -LiteralPath $zipPath -Force
+    if (-not (Test-Path -LiteralPath $dllPath) -or (Get-Item -LiteralPath $dllPath).Length -le 102400) {
+        throw "Falha ao instalar core: $dllPath"
+    }
+}
+
 Write-Host "`nPronto! Executavel gerado em: dist-win\RetroHubEmu.exe" -ForegroundColor Green

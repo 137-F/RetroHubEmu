@@ -674,6 +674,9 @@ bool App::init() {
     ra_.setResetGameCallback([this]() {
         host_.resetGame();
     });
+    downloader_.setLogCallback([this](const std::string& line) {
+        appendLog(line);
+    });
     ra_.setHost(config_.raHost);
     ra_.setHardcoreEnabled(config_.raHardcore);
 
@@ -1841,8 +1844,18 @@ void App::renderCoresTab() {
         downloader_.downloadAllMissingAsync(config_.coresDir);
     }
     ImGui::EndDisabled();
-    ImGui::SameLine(0, 16.0f);
-    ImGui::TextDisabled("%s", downloader_.statusText().c_str());
+    ImGui::Spacing();
+    const std::string dlStatus = downloader_.statusText();
+    const bool dlIsError = dlStatus.rfind("Erro", 0) == 0;
+    if (dlIsError) {
+        ImGui::PushStyleColor(ImGuiCol_Text, hexToColor(config_.colorDanger));
+        ImGui::TextWrapped("%s", dlStatus.c_str());
+        ImGui::PopStyleColor();
+    } else {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%s", dlStatus.c_str());
+        ImGui::PopStyleColor();
+    }
 
     ImGui::Spacing();
     if (ImGui::Button("Abrir cores/", ImVec2(126, 28))) {

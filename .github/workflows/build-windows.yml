@@ -38,6 +38,30 @@ jobs:
           Copy-Item assets dist/assets -Recurse -Force
           Copy-Item README.md dist/ -Force
 
+      - name: Download and Bundle Windows Libretro Cores
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $baseUrl = "https://buildbot.libretro.com/nightly/windows/x86_64/latest"
+          $cores = @("snes9x_libretro", "mgba_libretro", "pcsx2_libretro", "azahar_libretro")
+          foreach ($core in $cores) {
+            $zipPath = Join-Path "dist/cores" "$core.dll.zip"
+            $dllPath = Join-Path "dist/cores" "$core.dll"
+            Write-Host "Downloading $core..."
+            Invoke-WebRequest -Uri "$baseUrl/$core.dll.zip" -OutFile $zipPath -UserAgent "RetroHubEmu-CI/1.0"
+            Expand-Archive -LiteralPath $zipPath -DestinationPath "dist/cores" -Force
+            Remove-Item -LiteralPath $zipPath -Force
+            if (-not (Test-Path -LiteralPath $dllPath)) {
+              throw "Expected core DLL not found after extraction: $dllPath"
+            }
+            $size = (Get-Item -LiteralPath $dllPath).Length
+            if ($size -le 102400) {
+              throw "Core DLL unexpectedly small ($size bytes): $dllPath"
+            }
+          }
+          Write-Host "Bundled cores in dist/cores:"
+          Get-ChildItem "dist/cores" | Format-Table Name, Length -AutoSize
+
       - name: Upload Windows .exe Artifact
         uses: actions/upload-artifact@v4
         with:
