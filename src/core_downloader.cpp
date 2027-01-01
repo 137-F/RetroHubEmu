@@ -37,21 +37,36 @@ int xferProgressCallback(void* clientp, curl_off_t dltotal, curl_off_t dlnow,
 }
 
 bool extractZipToDir(const std::filesystem::path& zipPath, const std::filesystem::path& destDir, std::string& outError) {
+    std::error_code ec;
+    const std::string absZip = std::filesystem::absolute(zipPath, ec).string();
+    const std::string absDest = std::filesystem::absolute(destDir, ec).string();
+
 #if defined(_WIN32)
-    // Built-in PowerShell Expand-Archive works on Windows 10/11 without extra libraries
-    const std::string cmd =
-        "powershell -NoProfile -NonInteractive -Command \"Expand-Archive -LiteralPath '" +
-        zipPath.string() + "' -DestinationPath '" + destDir.string() + "' -Force\"";
+    // Prefer built-in tar.exe (Windows 10/11) — fast and avoids PowerShell quoting issues
+    const std::string tarCmd = "tar.exe -xf \"" + absZip + "\" -C \"" + absDest + "\"";
+    if (std::system(tarCmd.c_str()) == 0) {
+        return true;
+    }
+    // Fallback to PowerShell Expand-Archive
+    const std::string psCmd =
+        "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "
+        "\"Expand-Archive -LiteralPath '" + absZip + "' -DestinationPath '" + absDest + "' -Force\"";
+    const int rc = std::system(psCmd.c_str());
+    if (rc == 0) {
+        return true;
+    }
+    outError = "Falha ao extrair " + zipPath.filename().string() + " (codigo " + std::to_string(rc) + ").";
+    return false;
 #else
     const std::string cmd =
-        "unzip -o -q \"" + zipPath.string() + "\" -d \"" + destDir.string() + "\"";
-#endif
+        "unzip -o -q \"" + absZip + "\" -d \"" + absDest + "\"";
     const int rc = std::system(cmd.c_str());
     if (rc != 0) {
-        outError = "Falha ao extrair arquivo zip (" + zipPath.filename().string() + ").";
+        outError = "Falha ao extrair arquivo zip (" + zipPath.filename().string() + ", codigo " + std::to_string(rc) + ").";
         return false;
     }
     return true;
+#endif
 }
 
 } // namespace
@@ -135,10 +150,15 @@ bool CoreDownloader::downloadAndExtractOne(const SystemInfo& sys, const std::fil
         return false;
     }
 
+    char errBuf[CURL_ERROR_SIZE] = {};
     ProgressContext pctx{&progress_, itemIndex, itemCount};
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "RetroHubEmu/0.1 (libretro-downloader)");
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
+#if defined(_WIN32)
+    curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NO_REVOKE);
+#endif
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeFileCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out);
     curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -155,7 +175,8 @@ bool CoreDownloader::downloadAndExtractOne(const SystemInfo& sys, const std::fil
 
     if (res != CURLE_OK || httpCode >= 400) {
         std::filesystem::remove(zipPath, ec);
-        outError = "Download falhou (HTTP " + std::to_string(httpCode) + "): " + curl_easy_strerror(res);
+        const std::string detail = (errBuf[0] != '\0') ? std::string(errBuf) : std::string(curl_easy_strerror(res));
+        outError = "Download falhou (HTTP " + std::to_string(httpCode) + "): " + detail;
         return false;
     }
 
@@ -205,6 +226,7 @@ void CoreDownloader::downloadAllMissingAsync(const std::filesystem::path& coresD
     std::thread([this, coresDir]() {
         std::vector<SystemInfo> missing;
         for (const auto& sys : getSupportedSystems()) {
+            if (sys.isExternalLauncher) continue;
             if (findCoreBinary(sys, coresDir).empty()) {
                 missing.push_back(sys);
             }
@@ -320,9 +342,14 @@ void CoreDownloader::downloadRpcs3Async(const std::filesystem::path& emulatorsDi
             busy_.store(false);
             return;
         }
+        char apiErrBuf[CURL_ERROR_SIZE] = {};
         curl_easy_setopt(apiCurl, CURLOPT_URL, rpcs3LatestApiUrl().c_str());
         curl_easy_setopt(apiCurl, CURLOPT_USERAGENT, "RetroHubEmu/0.1 (rpcs3-downloader)");
         curl_easy_setopt(apiCurl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(apiCurl, CURLOPT_ERRORBUFFER, apiErrBuf);
+#if defined(_WIN32)
+        curl_easy_setopt(apiCurl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NO_REVOKE);
+#endif
         curl_easy_setopt(apiCurl, CURLOPT_WRITEFUNCTION, writeStringCallback);
         curl_easy_setopt(apiCurl, CURLOPT_WRITEDATA, &json);
         curl_easy_setopt(apiCurl, CURLOPT_TIMEOUT, 20L);
@@ -332,7 +359,8 @@ void CoreDownloader::downloadRpcs3Async(const std::filesystem::path& emulatorsDi
         curl_easy_cleanup(apiCurl);
 
         if (apiRes != CURLE_OK || apiCode >= 400) {
-            const std::string err = "Falha ao consultar GitHub Releases (HTTP " + std::to_string(apiCode) + ").";
+            const std::string detail = (apiErrBuf[0] != '\0') ? std::string(apiErrBuf) : std::string(curl_easy_strerror(apiRes));
+            const std::string err = "Falha ao consultar GitHub Releases (HTTP " + std::to_string(apiCode) + "): " + detail;
             setStatus("Erro: " + err);
             pushNotification("Erro RPCS3", err, true);
             busy_.store(false);
@@ -364,11 +392,16 @@ void CoreDownloader::downloadRpcs3Async(const std::filesystem::path& emulatorsDi
             return;
         }
 
+        char errBuf[CURL_ERROR_SIZE] = {};
         CURL* curl = curl_easy_init();
         ProgressContext pctx{&progress_, 0, 1};
         curl_easy_setopt(curl, CURLOPT_URL, assetUrl.c_str());
         curl_easy_setopt(curl, CURLOPT_USERAGENT, "RetroHubEmu/0.1 (rpcs3-downloader)");
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
+#if defined(_WIN32)
+        curl_easy_setopt(curl, CURLOPT_SSL_OPTIONS, CURLSSLOPT_NO_REVOKE);
+#endif
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeFileCallback);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &out);
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -385,7 +418,8 @@ void CoreDownloader::downloadRpcs3Async(const std::filesystem::path& emulatorsDi
 
         if (res != CURLE_OK || httpCode >= 400) {
             std::filesystem::remove(dlPath, ec);
-            const std::string err = "Download do RPCS3 falhou (HTTP " + std::to_string(httpCode) + ").";
+            const std::string detail = (errBuf[0] != '\0') ? std::string(errBuf) : std::string(curl_easy_strerror(res));
+            const std::string err = "Download do RPCS3 falhou (HTTP " + std::to_string(httpCode) + "): " + detail;
             setStatus("Erro: " + err);
             pushNotification("Erro RPCS3", err, true);
             busy_.store(false);
