@@ -261,6 +261,8 @@ App::App(const std::filesystem::path& configPath, const std::filesystem::path& i
 
 App::~App() {
     stopGame();
+    stats_.save("stats.ini");
+    releaseIconPreview();
     releaseCoverTextures();
     closeAudio();
     if (controller_) {
@@ -287,6 +289,106 @@ App::~App() {
     SDL_Quit();
 }
 
+void App::releaseIconPreview() {
+    if (iconPreviewTex_ != 0) {
+        glDeleteTextures(1, &iconPreviewTex_);
+        iconPreviewTex_ = 0;
+    }
+    iconPreviewW_ = 0;
+    iconPreviewH_ = 0;
+}
+
+void App::applyWindowIcon() {
+    std::error_code ec;
+    std::filesystem::path iconPath;
+    if (!config_.customIconPath.empty()) {
+        const std::filesystem::path custom(config_.customIconPath);
+        if (std::filesystem::is_regular_file(custom, ec)) {
+            iconPath = custom;
+        }
+    }
+    if (iconPath.empty()) {
+        iconPath = findAssetPath("assets/icon/retrohubemu.png");
+    }
+    if (iconPath.empty()) {
+        return;
+    }
+
+    int w = 0, h = 0, comp = 0;
+    unsigned char* data = stbi_load(iconPath.string().c_str(), &w, &h, &comp, 4);
+    if (!data) {
+        appendLog("Aviso: nao foi possivel carregar icone: " + iconPath.string());
+        return;
+    }
+
+    if (window_) {
+#if SDL_BYTEORDER == SDL_BIG_ENDIAN
+        const Uint32 rmask = 0xff000000u;
+        const Uint32 gmask = 0x00ff0000u;
+        const Uint32 bmask = 0x0000ff00u;
+        const Uint32 amask = 0x000000ffu;
+#else
+        const Uint32 rmask = 0x000000ffu;
+        const Uint32 gmask = 0x0000ff00u;
+        const Uint32 bmask = 0x00ff0000u;
+        const Uint32 amask = 0xff000000u;
+#endif
+        SDL_Surface* surf = SDL_CreateRGBSurfaceFrom(data, w, h, 32, w * 4, rmask, gmask, bmask, amask);
+        if (surf) {
+            SDL_SetWindowIcon(window_, surf);
+            SDL_FreeSurface(surf);
+        }
+    }
+
+    releaseIconPreview();
+    if (glContext_) {
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        iconPreviewTex_ = tex;
+        iconPreviewW_ = w;
+        iconPreviewH_ = h;
+    }
+
+    stbi_image_free(data);
+}
+
+void App::openFolderWithToast(const std::filesystem::path& dir, const std::string& label) {
+    std::string err;
+    if (!openFolderInExplorer(dir, err)) {
+        appendLog("Erro ao abrir pasta (" + dir.string() + "): " + err);
+        ra_.pushToast("Erro ao abrir pasta", err, 4.0, true);
+    } else {
+        ra_.pushToast("Pasta aberta", label.empty() ? dir.string() : label, 2.5, false);
+    }
+}
+
+std::string App::resolveGameTitle(const SystemInfo& sys, const std::filesystem::path& romPath) const {
+    const std::filesystem::path norm = romPath.lexically_normal();
+    for (const auto& entry : library_) {
+        if (entry.romPath.lexically_normal() == norm || entry.romPath == romPath) {
+            return entry.title;
+        }
+    }
+    if (sys.id == SystemId::PS3 && toLowerCopy(romPath.filename().string()) == "eboot.bin") {
+        const auto p1 = romPath.parent_path();
+        const auto p2 = p1.parent_path();
+        const auto p3 = p2.parent_path();
+        if (!p3.filename().empty()) {
+            return p3.filename().string();
+        }
+        if (!p1.filename().empty()) {
+            return p1.filename().string();
+        }
+    }
+    return romPath.stem().string();
+}
+
 void App::releaseCoverTextures() {
     for (auto& kv : coverCache_) {
         if (kv.second.id != 0) {
@@ -307,11 +409,12 @@ GLuint App::getCoverTexture(const std::string& stem, int* outW, int* outH) {
     CoverTexture entry;
     entry.attempted = true;
 
+    const std::filesystem::path coversBase(config_.coversDir.empty() ? "covers" : config_.coversDir);
     const std::vector<std::string> exts = {".png", ".jpg", ".jpeg", ".bmp"};
     std::filesystem::path found;
     std::error_code ec;
     for (const auto& ext : exts) {
-        const auto p = std::filesystem::path("covers") / (stem + ext);
+        const auto p = coversBase / (stem + ext);
         if (std::filesystem::is_regular_file(p, ec)) {
             found = p;
             break;
@@ -525,14 +628,18 @@ bool App::init() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+    applyWindowIcon();
+
     copyToBuf(raUserBuf_, sizeof(raUserBuf_), config_.raUsername);
     copyToBuf(raHostBuf_, sizeof(raHostBuf_), config_.raHost);
     copyToBuf(romsDirBuf_, sizeof(romsDirBuf_), config_.romsDir);
+    copyToBuf(coversDirBuf_, sizeof(coversDirBuf_), config_.coversDir);
     copyToBuf(coresDirBuf_, sizeof(coresDirBuf_), config_.coresDir);
     copyToBuf(systemDirBuf_, sizeof(systemDirBuf_), config_.systemDir);
     copyToBuf(savesDirBuf_, sizeof(savesDirBuf_), config_.savesDir);
     copyToBuf(emulatorsDirBuf_, sizeof(emulatorsDirBuf_), config_.emulatorsDir);
     copyToBuf(rpcs3PathBuf_, sizeof(rpcs3PathBuf_), config_.rpcs3Path);
+    copyToBuf(customIconPathBuf_, sizeof(customIconPathBuf_), config_.customIconPath);
     lastSavedToken_ = config_.raToken;
 
     std::error_code ec;
@@ -543,7 +650,9 @@ bool App::init() {
     std::filesystem::create_directories(config_.systemDir, ec);
     std::filesystem::create_directories(config_.savesDir, ec);
     std::filesystem::create_directories(std::filesystem::path(config_.emulatorsDir) / "rpcs3", ec);
-    std::filesystem::create_directories("covers", ec);
+    std::filesystem::create_directories(config_.coversDir.empty() ? "covers" : config_.coversDir, ec);
+
+    stats_.load("stats.ini");
 
     host_.setDirectories(config_.systemDir, config_.savesDir);
     host_.setAudioCallback([this](const int16_t* data, size_t frames) {
@@ -704,8 +813,11 @@ void App::launchGame(const std::filesystem::path& romPath) {
             ra_.pushToast("Erro ao iniciar PS3", err, 5.5, true);
             return;
         }
+        const std::string ps3Title = resolveGameTitle(*sys, romPath);
+        stats_.recordExternalLaunch(sys->id, ps3Title);
+        stats_.save("stats.ini");
         appendLog("RPCS3 iniciado: " + romPath.filename().string());
-        ra_.pushToast("Iniciando no RPCS3", romPath.parent_path().filename().string() + " / " + romPath.filename().string(), 4.5, false);
+        ra_.pushToast("Iniciando no RPCS3", ps3Title, 4.5, false);
         return;
     }
 
@@ -737,6 +849,17 @@ void App::launchGame(const std::filesystem::path& romPath) {
     }
 
     activeSystem_ = sys;
+    activeGameTitle_ = resolveGameTitle(*sys, romPath);
+    sessionActive_ = true;
+    sessionStartTime_ = std::chrono::steady_clock::now();
+    sessionFpsAccumTimer_ = 0.0;
+    sessionFpsSum_ = 0.0;
+    sessionFpsSamples_ = 0;
+    sessionMinFps_ = 0.0;
+    sessionMaxFps_ = 0.0;
+    lastSyncedAchUnlocked_ = 0;
+    lastSyncedAchTotal_ = 0;
+    achSyncTimer_ = 0.0;
     setupAudio(host_.sampleRate());
     showMenu_ = false;
     paused_ = false;
@@ -752,6 +875,32 @@ void App::launchGame(const std::filesystem::path& romPath) {
 }
 
 void App::stopGame() {
+    if (sessionActive_ && activeSystem_ && !activeGameTitle_.empty()) {
+        if (ra_.isGameLoaded()) {
+            const auto achs = ra_.getAchievements();
+            uint32_t unlocked = 0;
+            for (const auto& a : achs) {
+                if (a.unlocked) ++unlocked;
+            }
+            const uint32_t total = static_cast<uint32_t>(achs.size());
+            if (unlocked != lastSyncedAchUnlocked_ || total != lastSyncedAchTotal_) {
+                stats_.updateAchievements(activeSystem_->id, activeGameTitle_, unlocked, total);
+                lastSyncedAchUnlocked_ = unlocked;
+                lastSyncedAchTotal_ = total;
+            }
+        }
+        const auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::steady_clock::now() - sessionStartTime_).count();
+        const uint64_t durationSec = elapsed > 0 ? static_cast<uint64_t>(elapsed) : 0;
+        const double avgFps = sessionFpsSamples_ > 0
+            ? (sessionFpsSum_ / static_cast<double>(sessionFpsSamples_))
+            : 0.0;
+        stats_.recordSessionEnd(activeSystem_->id, activeGameTitle_, durationSec, avgFps, sessionMinFps_, sessionMaxFps_);
+        stats_.save("stats.ini");
+    }
+    sessionActive_ = false;
+    activeGameTitle_.clear();
+
     if (ra_.isGameLoaded() || ra_.isGameLoadPending()) {
         ra_.unloadGame();
     }
@@ -1053,6 +1202,7 @@ void App::renderSidebar(float width, float height) {
 
     navLink("TODOS OS JOGOS", 0, true);
     navLink("RETROACHIEVEMENTS", 1);
+    navLink("ESTATISTICAS", 6);
     navLink("CORES & BIOS", 2);
     navLink("PERSONALIZAR", 3);
     navLink("CONFIGURACOES", 4);
@@ -1094,6 +1244,25 @@ void App::renderAllGamesView() {
         rescanLibrary();
     }
 
+    ImGui::Spacing();
+    if (ImGui::Button("Abrir Pasta ROMs", ImVec2(148, 28))) {
+        openFolderWithToast(config_.romsDir, config_.romsDir);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Abrir Capas", ImVec2(118, 28))) {
+        const std::string cDir = config_.coversDir.empty() ? "covers" : config_.coversDir;
+        openFolderWithToast(cDir, cDir);
+    }
+    if (filterSystem_ != SystemId::Unknown) {
+        if (const SystemInfo* fSys = findSystemInfo(filterSystem_)) {
+            ImGui::SameLine();
+            const std::string btnLbl = "Abrir Pasta " + fSys->shortName;
+            if (ImGui::Button(btnLbl.c_str(), ImVec2(150, 28))) {
+                const auto sysDir = std::filesystem::path(config_.romsDir) / fSys->romSubdir;
+                openFolderWithToast(sysDir, sysDir.string());
+            }
+        }
+    }
     ImGui::Spacing();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 130.0f);
     ImGui::InputTextWithHint("##customrom", "Abrir ROM diretamente (.sfc, .gba, .iso, .chd, .3ds, ...)", customRomBuf_, sizeof(customRomBuf_));
@@ -1229,7 +1398,13 @@ void App::renderLibraryTab() {
     ImGui::SetCursorScreenPos(ImVec2(areaOrigin.x + 42.0f, areaOrigin.y + 42.0f));
     ImGui::BeginGroup();
 
-    const std::string eyebrow = "DESTAQUE  \xC2\xB7  " + toUpperCopy(featSys->displayName);
+    const GameStats* featStats = featured ? stats_.find(featured->system, featured->title) : nullptr;
+    const bool featFav = featStats && featStats->favorite;
+
+    std::string eyebrow = "DESTAQUE  \xC2\xB7  " + toUpperCopy(featSys->displayName);
+    if (featFav) {
+        eyebrow += "  \xC2\xB7  \xE2\x98\x85 FAVORITO";
+    }
     ImGui::PushFont(fontSmall_);
     ImGui::TextColored(accent, "%s", eyebrow.c_str());
     ImGui::PopFont();
@@ -1248,9 +1423,17 @@ void App::renderLibraryTab() {
     ImGui::PushFont(fontSmall_);
     if (featured) {
         const std::string extUpper = toUpperCopy(featured->romPath.extension().string());
+        const uint64_t playSec = featStats ? featStats->totalPlaySeconds : 0;
+        const int64_t lastEpoch = featStats ? featStats->lastPlayedEpoch : 0;
         ImGui::TextColored(muted, "FORMATO: %s   \xC2\xB7   TAMANHO: %s   \xC2\xB7   CORE: %s",
                            extUpper.c_str(), formatFileSize(featured->sizeBytes).c_str(),
                            coreOk ? "PRONTO" : "AUSENTE");
+        if (playSec > 0 || (featStats && featStats->sessionCount > 0)) {
+            ImGui::TextColored(muted, "TEMPO: %s   \xC2\xB7   ULTIMA VEZ: %s   \xC2\xB7   SESSOES: %u",
+                               formatDuration(playSec).c_str(),
+                               formatRelativeDate(lastEpoch).c_str(),
+                               featStats ? featStats->sessionCount : 0u);
+        }
     } else {
         ImGui::TextColored(muted, "PASTA: %s/%s/   \xC2\xB7   CORE: %s   \xC2\xB7   RA ID: %u",
                            config_.romsDir.c_str(), featSys->romSubdir.c_str(),
@@ -1258,22 +1441,28 @@ void App::renderLibraryTab() {
     }
     ImGui::PopFont();
 
-    ImGui::Dummy(ImVec2(0, 18.0f));
+    ImGui::Dummy(ImVec2(0, 14.0f));
     ImGui::PushFont(fontSmall_);
     ImGui::TextColored(muted, "PROGRESSO RETROACHIEVEMENTS");
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, 4.0f));
 
-    // Golden Progress Ring + Trophy Count
+    // Golden Progress Ring + Trophy Count (live if loaded, else cached offline stats)
     float achPct = 0.0f;
     size_t achDone = 0, achTotal = 0;
-    if (ra_.isGameLoaded()) {
+    bool usingCachedAch = false;
+    if (ra_.isGameLoaded() && featured && activeGameTitle_ == featured->title && activeSystem_ && activeSystem_->id == featured->system) {
         const auto achs = ra_.getAchievements();
         achTotal = achs.size();
         for (const auto& a : achs) {
             if (a.unlocked) ++achDone;
         }
         achPct = achTotal > 0 ? static_cast<float>(achDone) / static_cast<float>(achTotal) : 0.0f;
+    } else if (featStats && featStats->achTotal > 0) {
+        achDone = featStats->achUnlocked;
+        achTotal = featStats->achTotal;
+        achPct = static_cast<float>(featStats->achievementPercent() / 100.0);
+        usingCachedAch = true;
     }
     char pctText[16];
     std::snprintf(pctText, sizeof(pctText), "%d%%", static_cast<int>(std::round(achPct * 100.0f)));
@@ -1290,11 +1479,14 @@ void App::renderLibraryTab() {
     const ImVec2 trophyBase = ImGui::GetItemRectMax();
     drawTrophyIcon(draw, ImVec2(trophyBase.x + 18.0f, trophyBase.y - 13.0f), 16.0f, toU32(accent));
     ImGui::PushFont(fontSmall_);
-    ImGui::TextColored(muted, featSys->raOfficiallyActive ? "DESBLOQUEADAS" : "AGUARDANDO ROLLOUT RA");
+    const char* achSub = !featSys->raOfficiallyActive
+        ? "AGUARDANDO ROLLOUT RA"
+        : (usingCachedAch ? "CACHE OFFLINE" : "DESBLOQUEADAS");
+    ImGui::TextColored(muted, "%s", achSub);
     ImGui::PopFont();
     ImGui::EndGroup();
 
-    ImGui::Dummy(ImVec2(0, 22.0f));
+    ImGui::Dummy(ImVec2(0, 18.0f));
 
     // Solid Champagne Gold Pill "JOGAR" Button
     const ImVec2 playPos = ImGui::GetCursorScreenPos();
@@ -1334,6 +1526,45 @@ void App::renderLibraryTab() {
     draw->AddText(ImVec2(detPos.x + (detW - detSz.x) * 0.5f, detPos.y + (detH - detSz.y) * 0.5f),
                   toU32(text), detLabel);
     ImGui::PopFont();
+
+    if (featured) {
+        auto compactPill = [&](const char* id, const char* lbl, float wPill, bool highlighted) -> bool {
+            ImGui::SameLine(0, 8.0f);
+            const ImVec2 pPos = ImGui::GetCursorScreenPos();
+            const float pH = 32.0f;
+            ImGui::SetCursorScreenPos(ImVec2(pPos.x, playPos.y + (playH - pH) * 0.5f));
+            const ImVec2 qPos = ImGui::GetCursorScreenPos();
+            const bool clicked = ImGui::InvisibleButton(id, ImVec2(wPill, pH));
+            const bool hov = ImGui::IsItemHovered();
+            draw->AddRectFilled(qPos, ImVec2(qPos.x + wPill, qPos.y + pH),
+                                toU32(accent, highlighted ? 0.24f : (hov ? 0.14f : 0.04f)), pH * 0.5f);
+            draw->AddRect(qPos, ImVec2(qPos.x + wPill, qPos.y + pH),
+                          toU32(accent, (highlighted || hov) ? 0.78f : 0.28f), pH * 0.5f, 0, 1.0f);
+            ImGui::PushFont(fontSmall_);
+            const ImVec2 tSz = ImGui::CalcTextSize(lbl);
+            draw->AddText(ImVec2(qPos.x + (wPill - tSz.x) * 0.5f, qPos.y + (pH - tSz.y) * 0.5f),
+                          toU32(highlighted ? accent : text), lbl);
+            ImGui::PopFont();
+            ImGui::SetCursorScreenPos(ImVec2(qPos.x + wPill, playPos.y));
+            return clicked;
+        };
+
+        if (compactPill("##hero_cover", "Capa", 62.0f, false)) {
+            const std::string cDir = config_.coversDir.empty() ? "covers" : config_.coversDir;
+            std::string err;
+            openFolderInExplorer(cDir, err);
+            ra_.pushToast("Pasta de capas aberta", "Salve como: " + featured->title + ".png", 4.5, false);
+        }
+        if (compactPill("##hero_copy", "Copiar Nome", 98.0f, false)) {
+            copyTextToClipboard(featured->title);
+            ra_.pushToast("Nome copiado", featured->title, 2.5, false);
+        }
+        if (compactPill("##hero_fav", featFav ? "Favorito *" : "Favorito", 84.0f, featFav)) {
+            stats_.toggleFavorite(featured->system, featured->title);
+            stats_.save("stats.ini");
+        }
+        ImGui::SetCursorScreenPos(ImVec2(playPos.x, playPos.y + playH));
+    }
 
     if (!lastError_.empty()) {
         ImGui::Spacing();
@@ -1613,6 +1844,20 @@ void App::renderCoresTab() {
     ImGui::SameLine(0, 16.0f);
     ImGui::TextDisabled("%s", downloader_.statusText().c_str());
 
+    ImGui::Spacing();
+    if (ImGui::Button("Abrir cores/", ImVec2(126, 28))) {
+        openFolderWithToast(config_.coresDir, config_.coresDir);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Abrir system/", ImVec2(132, 28))) {
+        openFolderWithToast(config_.systemDir, config_.systemDir);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Abrir emulators/rpcs3/", ImVec2(190, 28))) {
+        const auto rpcs3Dir = std::filesystem::path(config_.emulatorsDir) / "rpcs3";
+        openFolderWithToast(rpcs3Dir, rpcs3Dir.string());
+    }
+
     if (downloading || downloader_.progress() > 0.0f) {
         ImGui::Spacing();
         ImGui::ProgressBar(downloader_.progress(), ImVec2(-1, 12.0f), "");
@@ -1769,6 +2014,54 @@ void App::renderCustomizeTab() {
         config_.save(configPath_);
     }
 
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "ICONE DO SOFTWARE & CAPAS");
+    ImGui::PopFont();
+    ImGui::TextDisabled("Personalize o icone da janela (.png/.jpg) ou gerencie as capas da biblioteca.");
+    ImGui::Spacing();
+
+    if (iconPreviewTex_ != 0) {
+        ImGui::Image(static_cast<ImTextureID>(iconPreviewTex_), ImVec2(64.0f, 64.0f));
+        ImGui::SameLine(0, 16.0f);
+    }
+    ImGui::BeginGroup();
+    ImGui::SetNextItemWidth(380.0f);
+    ImGui::InputTextWithHint("Caminho do Icone Personalizado", "assets/icon/retrohubemu.png", customIconPathBuf_, sizeof(customIconPathBuf_));
+    if (ImGui::Button("Aplicar Icone", ImVec2(140, 30))) {
+        config_.customIconPath = customIconPathBuf_;
+        applyWindowIcon();
+        config_.save(configPath_);
+        ra_.pushToast("Icone atualizado", config_.customIconPath.empty() ? "Padrao RetroHubEmu" : config_.customIconPath, 3.0, false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Abrir Pasta assets/icon/", ImVec2(188, 30))) {
+        openFolderWithToast("assets/icon", "assets/icon");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restaurar Padrao", ImVec2(148, 30))) {
+        config_.customIconPath.clear();
+        customIconPathBuf_[0] = '\0';
+        applyWindowIcon();
+        config_.save(configPath_);
+        ra_.pushToast("Icone restaurado", "assets/icon/retrohubemu.png", 2.5, false);
+    }
+    ImGui::EndGroup();
+
+    ImGui::Spacing();
+    if (ImGui::Button("Abrir covers/", ImVec2(140, 30))) {
+        const std::string cDir = config_.coversDir.empty() ? "covers" : config_.coversDir;
+        openFolderWithToast(cDir, cDir);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Recarregar Capas", ImVec2(150, 30))) {
+        releaseCoverTextures();
+        ra_.pushToast("Capas recarregadas", "Cache de miniaturas limpo.", 2.5, false);
+    }
+
     if (changed) applyTheme();
     ImGui::EndChild();
 }
@@ -1784,16 +2077,22 @@ void App::renderSettingsTab() {
     ImGui::PopFont();
     ImGui::Spacing();
 
-    ImGui::SetNextItemWidth(420.0f);
-    ImGui::InputText("Pasta de ROMs", romsDirBuf_, sizeof(romsDirBuf_));
-    ImGui::SetNextItemWidth(420.0f);
-    ImGui::InputText("Pasta de Cores", coresDirBuf_, sizeof(coresDirBuf_));
-    ImGui::SetNextItemWidth(420.0f);
-    ImGui::InputText("Pasta System/BIOS", systemDirBuf_, sizeof(systemDirBuf_));
-    ImGui::SetNextItemWidth(420.0f);
-    ImGui::InputText("Pasta de Saves", savesDirBuf_, sizeof(savesDirBuf_));
-    ImGui::SetNextItemWidth(420.0f);
-    ImGui::InputText("Pasta de Emuladores (PS3)", emulatorsDirBuf_, sizeof(emulatorsDirBuf_));
+    auto dirRow = [&](const char* label, const char* btnId, char* buf, size_t bufSize) {
+        ImGui::SetNextItemWidth(360.0f);
+        ImGui::InputText(label, buf, bufSize);
+        ImGui::SameLine(0, 8.0f);
+        if (ImGui::Button(btnId, ImVec2(64, 0))) {
+            const std::string target = buf[0] != '\0' ? std::string(buf) : ".";
+            openFolderWithToast(target, target);
+        }
+    };
+
+    dirRow("Pasta de ROMs", "Abrir##roms", romsDirBuf_, sizeof(romsDirBuf_));
+    dirRow("Pasta de Capas", "Abrir##covers", coversDirBuf_, sizeof(coversDirBuf_));
+    dirRow("Pasta de Cores", "Abrir##cores", coresDirBuf_, sizeof(coresDirBuf_));
+    dirRow("Pasta System/BIOS", "Abrir##system", systemDirBuf_, sizeof(systemDirBuf_));
+    dirRow("Pasta de Saves", "Abrir##saves", savesDirBuf_, sizeof(savesDirBuf_));
+    dirRow("Pasta de Emuladores (PS3)", "Abrir##emu", emulatorsDirBuf_, sizeof(emulatorsDirBuf_));
     ImGui::SetNextItemWidth(420.0f);
     ImGui::InputTextWithHint("Caminho do RPCS3 (opcional)", "Ex.: C:\\Emuladores\\rpcs3\\rpcs3.exe", rpcs3PathBuf_, sizeof(rpcs3PathBuf_));
     ImGui::SetNextItemWidth(420.0f);
@@ -1934,6 +2233,7 @@ void App::renderSettingsTab() {
     ImGui::Spacing();
     if (ImGui::Button("Salvar Configuracoes", ImVec2(200, 36))) {
         config_.romsDir = romsDirBuf_;
+        config_.coversDir = coversDirBuf_;
         config_.coresDir = coresDirBuf_;
         config_.systemDir = systemDirBuf_;
         config_.savesDir = savesDirBuf_;
@@ -1944,6 +2244,7 @@ void App::renderSettingsTab() {
         ra_.setHost(config_.raHost);
         SDL_GL_SetSwapInterval(config_.vsyncEnabled ? 1 : 0);
         applyVideoFilter();
+        releaseCoverTextures();
         config_.save(configPath_);
         rescanLibrary();
         ra_.pushToast("Configuracoes salvas", configPath_.filename().string(), 3.0, false);
@@ -1959,6 +2260,295 @@ void App::renderSettingsTab() {
     ImGui::BulletText("Gamepad SDL: mapeamento automatico (Xbox / PlayStation / 8BitDo)");
 
     ImGui::Spacing();
+    ImGui::EndChild();
+}
+
+void App::renderStatsTab() {
+    const ImVec4 bg = hexToColor(config_.colorBg);
+    const ImVec4 panel = hexToColor(config_.colorPanel, config_.panelOpacity);
+    const ImVec4 accent = hexToColor(config_.colorAccent);
+    const ImVec4 text = hexToColor(config_.colorText);
+    const ImVec4 muted = ImVec4(text.x * 0.56f, text.y * 0.54f, text.z * 0.52f, 0.90f);
+    const ImVec4 success = hexToColor(config_.colorSuccess);
+
+    ImGui::SetCursorPos(ImVec2(36.0f, 26.0f));
+    const float availW = ImGui::GetContentRegionAvail().x - 36.0f;
+    const float availH = ImGui::GetContentRegionAvail().y - 28.0f;
+    ImGui::BeginChild("stats_inner", ImVec2(availW, availH), false, ImGuiWindowFlags_NoBackground);
+
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "ESTATISTICAS & ANALYTICS");
+    ImGui::PopFont();
+    ImGui::SameLine(std::max(320.0f, availW - 180.0f));
+    if (ImGui::Button("Exportar CSV", ImVec2(170, 32))) {
+        const std::filesystem::path csvPath = "stats_export.csv";
+        if (stats_.exportCsv(csvPath, library_)) {
+            appendLog("CSV exportado sob demanda: " + csvPath.string());
+            ra_.pushToast("CSV exportado", csvPath.string(), 3.5, false);
+        } else {
+            ra_.pushToast("Erro ao exportar CSV", "Nao foi possivel gravar " + csvPath.string(), 4.0, true);
+        }
+    }
+    ImGui::TextDisabled("Resumo da biblioteca, tempo de jogo, conquistas e avaliacao pessoal.");
+    ImGui::Spacing();
+
+    const LibraryStatsSummary summary = stats_.computeSummary(library_);
+
+    // --- 4 KPI Cards ---
+    const float gap = 14.0f;
+    const float kpiW = (availW - gap * 3.0f) / 4.0f;
+    const float kpiH = 82.0f;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+
+    auto kpiCard = [&](int idx, const char* title, const std::string& value, const std::string& sub) {
+        const ImVec2 pMin = ImGui::GetCursorScreenPos();
+        const ImVec2 pMax(pMin.x + kpiW, pMin.y + kpiH);
+        draw->AddRectFilled(pMin, pMax, toU32(shiftColor(panel, 0.02f)), 10.0f);
+        draw->AddRect(pMin, pMax, toU32(accent, 0.24f), 10.0f, 0, 1.0f);
+        draw->AddRectFilled(ImVec2(pMin.x, pMin.y + 12.0f), ImVec2(pMin.x + 3.0f, pMax.y - 12.0f), toU32(accent, 0.85f), 2.0f);
+
+        ImGui::PushFont(fontSmall_);
+        draw->AddText(ImVec2(pMin.x + 16.0f, pMin.y + 12.0f), toU32(muted), title);
+        ImGui::PopFont();
+
+        ImGui::PushFont(fontBrand_);
+        draw->AddText(ImVec2(pMin.x + 16.0f, pMin.y + 30.0f), toU32(text), value.c_str());
+        ImGui::PopFont();
+
+        ImGui::PushFont(fontSmall_);
+        draw->AddText(ImVec2(pMin.x + 16.0f, pMin.y + 59.0f), toU32(accent, 0.82f), sub.c_str());
+        ImGui::PopFont();
+
+        ImGui::Dummy(ImVec2(kpiW, kpiH));
+        if (idx < 3) ImGui::SameLine(0, gap);
+    };
+
+    char raAvgBuf[32];
+    std::snprintf(raAvgBuf, sizeof(raAvgBuf), "%.0f%%", summary.avgAchievementPercent);
+    kpiCard(0, "TEMPO TOTAL", formatDuration(summary.totalPlaySeconds), std::to_string(summary.beatenOrMastered) + " zerados/platinados");
+    kpiCard(1, "SESSOES", std::to_string(summary.totalSessions), std::to_string(library_.size()) + " jogos na biblioteca");
+    kpiCard(2, "FAVORITOS", std::to_string(summary.favorites), "Marcados com estrela");
+    kpiCard(3, "MEDIA RA", raAvgBuf, std::to_string(summary.gamesWithAchData) + " jogos com dados RA");
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    // --- Two-column body: Left (Bar Chart + Most Played), Right (Selected Game Inspector) ---
+    const float leftW = std::max(360.0f, availW * 0.56f);
+    const float rightW = std::max(260.0f, availW - leftW - 18.0f);
+
+    ImGui::BeginChild("stats_left", ImVec2(leftW, 0.0f), false, ImGuiWindowFlags_NoBackground);
+
+    // Crisp ImDrawList horizontal bar chart by system
+    ImGui::PushFont(fontBodyBold_);
+    ImGui::TextColored(accent, "TEMPO POR SISTEMA");
+    ImGui::PopFont();
+    ImGui::Spacing();
+
+    uint64_t maxSysSec = 1;
+    for (const auto& b : summary.bySystem) {
+        if (b.totalPlaySeconds > maxSysSec) maxSysSec = b.totalPlaySeconds;
+    }
+
+    const float chartH = static_cast<float>(summary.bySystem.size()) * 34.0f + 16.0f;
+    const ImVec2 chartMin = ImGui::GetCursorScreenPos();
+    const ImVec2 chartMax(chartMin.x + leftW, chartMin.y + chartH);
+    ImDrawList* lDraw = ImGui::GetWindowDrawList();
+    lDraw->AddRectFilled(chartMin, chartMax, toU32(shiftColor(bg, 0.025f)), 10.0f);
+    lDraw->AddRect(chartMin, chartMax, toU32(accent, 0.16f), 10.0f, 0, 1.0f);
+
+    float rowY = chartMin.y + 12.0f;
+    const float labelColW = 58.0f;
+    const float rightMetaW = 128.0f;
+    const float barMaxW = std::max(80.0f, leftW - labelColW - rightMetaW - 36.0f);
+
+    for (const auto& b : summary.bySystem) {
+        const SystemInfo* sys = findSystemInfo(b.system);
+        const std::string sysName = sys ? sys->shortName : "?";
+        const ImVec4 sysCol = systemAccentColor(b.system);
+
+        ImGui::PushFont(fontSmall_);
+        lDraw->AddText(ImVec2(chartMin.x + 14.0f, rowY + 4.0f), toU32(sysCol), sysName.c_str());
+
+        const ImVec2 barMin(chartMin.x + 14.0f + labelColW, rowY + 5.0f);
+        const ImVec2 barMax(barMin.x + barMaxW, rowY + 19.0f);
+        lDraw->AddRectFilled(barMin, barMax, toU32(accent, 0.10f), 5.0f);
+
+        const float frac = maxSysSec > 0
+            ? static_cast<float>(b.totalPlaySeconds) / static_cast<float>(maxSysSec)
+            : 0.0f;
+        if (b.totalPlaySeconds > 0 && frac > 0.0f) {
+            const float fillW = std::max(6.0f, barMaxW * frac);
+            lDraw->AddRectFilled(barMin, ImVec2(barMin.x + fillW, barMax.y), toU32(sysCol, 0.90f), 5.0f);
+        }
+
+        const std::string meta = formatDuration(b.totalPlaySeconds) + " (" + std::to_string(b.gameCount) + ")";
+        lDraw->AddText(ImVec2(barMax.x + 12.0f, rowY + 4.0f), toU32(muted), meta.c_str());
+        ImGui::PopFont();
+        rowY += 34.0f;
+    }
+    ImGui::Dummy(ImVec2(leftW, chartH + 8.0f));
+
+    // "Mais Jogados" ranking
+    ImGui::Spacing();
+    ImGui::PushFont(fontBodyBold_);
+    ImGui::TextColored(accent, "MAIS JOGADOS");
+    ImGui::PopFont();
+    ImGui::Spacing();
+
+    struct RankRow {
+        const GameEntry* entry = nullptr;
+        const GameStats* st = nullptr;
+        uint64_t playSec = 0;
+        uint32_t sessions = 0;
+    };
+    std::vector<RankRow> ranked;
+    ranked.reserve(library_.size());
+    for (const auto& e : library_) {
+        const GameStats* st = stats_.find(e.system, e.title);
+        ranked.push_back({&e, st, st ? st->totalPlaySeconds : 0, st ? st->sessionCount : 0});
+    }
+    std::sort(ranked.begin(), ranked.end(), [](const RankRow& a, const RankRow& b) {
+        if (a.playSec != b.playSec) return a.playSec > b.playSec;
+        if (a.sessions != b.sessions) return a.sessions > b.sessions;
+        return toLowerCopy(a.entry->title) < toLowerCopy(b.entry->title);
+    });
+
+    if (statsSelectedKey_.empty() && !ranked.empty()) {
+        statsSelectedKey_ = GameStatsStore::makeKey(ranked.front().entry->system, ranked.front().entry->title);
+        const GameStats* st = ranked.front().st;
+        copyToBuf(statsNotesBuf_, sizeof(statsNotesBuf_), st ? st->notes : "");
+    }
+
+    if (ranked.empty()) {
+        ImGui::TextDisabled("Nenhum jogo encontrado em %s/. Adicione ROMs para acompanhar estatisticas.", config_.romsDir.c_str());
+    } else if (ImGui::BeginTable("stats_ranking_table", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_ScrollY)) {
+        ImGui::TableSetupColumn("Sistema", ImGuiTableColumnFlags_WidthFixed, 58.0f);
+        ImGui::TableSetupColumn("Jogo", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Tempo", ImGuiTableColumnFlags_WidthFixed, 78.0f);
+        ImGui::TableSetupColumn("Sessoes", ImGuiTableColumnFlags_WidthFixed, 64.0f);
+        ImGui::TableHeadersRow();
+
+        for (size_t i = 0; i < ranked.size(); ++i) {
+            const auto& r = ranked[i];
+            const std::string key = GameStatsStore::makeKey(r.entry->system, r.entry->title);
+            const bool isSel = (key == statsSelectedKey_);
+            const SystemInfo* sys = findSystemInfo(r.entry->system);
+
+            ImGui::TableNextRow(0, 30.0f);
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextColored(systemAccentColor(r.entry->system), "%s", sys ? sys->shortName.c_str() : "?");
+            ImGui::TableSetColumnIndex(1);
+            ImGui::PushID(static_cast<int>(i));
+            std::string display = r.entry->title;
+            if (r.st && r.st->favorite) display = "* " + display;
+            if (ImGui::Selectable(display.c_str(), isSel, ImGuiSelectableFlags_SpanAllColumns)) {
+                statsSelectedKey_ = key;
+                copyToBuf(statsNotesBuf_, sizeof(statsNotesBuf_), r.st ? r.st->notes : "");
+            }
+            ImGui::PopID();
+            ImGui::TableSetColumnIndex(2);
+            ImGui::TextUnformatted(formatDuration(r.playSec).c_str());
+            ImGui::TableSetColumnIndex(3);
+            ImGui::Text("%u", r.sessions);
+        }
+        ImGui::EndTable();
+    }
+    ImGui::EndChild();
+
+    ImGui::SameLine(0, 18.0f);
+
+    // --- Selected Game Inspector ---
+    ImGui::BeginChild("stats_inspector", ImVec2(rightW, 0.0f), true);
+    ImGui::SetCursorPos(ImVec2(14.0f, 12.0f));
+    ImGui::PushFont(fontBodyBold_);
+    ImGui::TextColored(accent, "DETALHES DO JOGO");
+    ImGui::PopFont();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    const GameEntry* selEntry = nullptr;
+    for (const auto& e : library_) {
+        if (GameStatsStore::makeKey(e.system, e.title) == statsSelectedKey_) {
+            selEntry = &e;
+            break;
+        }
+    }
+
+    if (!selEntry) {
+        ImGui::SetCursorPosX(14.0f);
+        ImGui::TextDisabled("Selecione um jogo no ranking para editar favorito, nota, status e observacoes.");
+    } else {
+        const SystemInfo* selSys = findSystemInfo(selEntry->system);
+        const GameStats* st = stats_.find(selEntry->system, selEntry->title);
+        const bool isFav = st && st->favorite;
+        const int curRating = st ? st->rating : 0;
+        const GamePlayStatus curStatus = st ? st->status : GamePlayStatus::Backlog;
+
+        ImGui::Indent(10.0f);
+        ImGui::PushFont(fontBodyBold_);
+        ImGui::TextWrapped("%s", selEntry->title.c_str());
+        ImGui::PopFont();
+        ImGui::TextColored(systemAccentColor(selEntry->system), "%s", selSys ? selSys->displayName.c_str() : "?");
+        ImGui::Spacing();
+
+        ImGui::TextDisabled("Tempo total: %s", formatDuration(st ? st->totalPlaySeconds : 0).c_str());
+        ImGui::TextDisabled("Sessoes: %u  |  Ultima vez: %s", st ? st->sessionCount : 0u, formatRelativeDate(st ? st->lastPlayedEpoch : 0).c_str());
+        if (st && st->achTotal > 0) {
+            ImGui::TextColored(success, "RA: %u / %u (%.0f%%)", st->achUnlocked, st->achTotal, st->achievementPercent());
+        }
+        if (st && st->avgFps > 0.1) {
+            ImGui::TextDisabled("FPS Medio: %.1f  (min %.1f / max %.1f)", st->avgFps, st->minFps, st->maxFps);
+        }
+
+        ImGui::Spacing();
+        if (ImGui::Button(isFav ? "Remover dos Favoritos" : "Marcar como Favorito", ImVec2(200, 30))) {
+            stats_.toggleFavorite(selEntry->system, selEntry->title);
+            stats_.save("stats.ini");
+        }
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Avaliacao (%d/5):", curRating);
+        for (int star = 0; star <= 5; ++star) {
+            if (star > 0) ImGui::SameLine(0, 4.0f);
+            char sLbl[16];
+            std::snprintf(sLbl, sizeof(sLbl), "%d##star", star);
+            const bool active = (curRating == star);
+            if (active) {
+                ImGui::PushStyleColor(ImGuiCol_Button, accent);
+                ImGui::PushStyleColor(ImGuiCol_Text, bg);
+            }
+            if (ImGui::Button(sLbl, ImVec2(32, 26))) {
+                stats_.setRating(selEntry->system, selEntry->title, star);
+                stats_.save("stats.ini");
+            }
+            if (active) {
+                ImGui::PopStyleColor(2);
+            }
+        }
+
+        ImGui::Spacing();
+        constexpr const char* kStatusItems[] = {"Backlog", "Jogando", "Zerado", "Platinado", "Pausado"};
+        int statusIdx = std::clamp(static_cast<int>(curStatus), 0, 4);
+        ImGui::SetNextItemWidth(200.0f);
+        if (ImGui::Combo("Status", &statusIdx, kStatusItems, 5)) {
+            stats_.setStatus(selEntry->system, selEntry->title, static_cast<GamePlayStatus>(statusIdx));
+            stats_.save("stats.ini");
+        }
+
+        ImGui::Spacing();
+        ImGui::TextDisabled("Anotacoes:");
+        ImGui::InputTextMultiline("##stats_notes", statsNotesBuf_, sizeof(statsNotesBuf_), ImVec2(rightW - 36.0f, 96.0f));
+        if (ImGui::Button("Salvar Nota", ImVec2(130, 30))) {
+            stats_.setNotes(selEntry->system, selEntry->title, statsNotesBuf_);
+            stats_.save("stats.ini");
+            ra_.pushToast("Nota salva", selEntry->title, 2.5, false);
+        }
+        ImGui::Unindent(10.0f);
+    }
+
+    ImGui::EndChild();
     ImGui::EndChild();
 }
 
@@ -2018,6 +2608,7 @@ void App::renderUi(int winW, int winH) {
     else if (activeTab_ == 2) renderCoresTab();
     else if (activeTab_ == 3) renderCustomizeTab();
     else if (activeTab_ == 4) renderSettingsTab();
+    else if (activeTab_ == 6) renderStatsTab();
     else renderLogTab();
     ImGui::EndChild();
 
@@ -2150,6 +2741,36 @@ int App::run() {
         if (host_.isGameLoaded() && !showMenu_ && !paused_) {
             host_.runFrame();
             ra_.doFrame();
+            if (sessionActive_ && activeSystem_ && !activeGameTitle_.empty()) {
+                sessionFpsAccumTimer_ += dt;
+                if (sessionFpsAccumTimer_ >= 1.0) {
+                    sessionFpsAccumTimer_ = 0.0;
+                    const double fps = host_.currentFps();
+                    if (fps > 0.1) {
+                        sessionFpsSum_ += fps;
+                        ++sessionFpsSamples_;
+                        if (sessionFpsSamples_ == 1 || fps < sessionMinFps_) sessionMinFps_ = fps;
+                        if (sessionFpsSamples_ == 1 || fps > sessionMaxFps_) sessionMaxFps_ = fps;
+                    }
+                }
+                if (ra_.isGameLoaded()) {
+                    achSyncTimer_ += dt;
+                    if (achSyncTimer_ >= 2.0) {
+                        achSyncTimer_ = 0.0;
+                        const auto achs = ra_.getAchievements();
+                        uint32_t unlocked = 0;
+                        for (const auto& a : achs) {
+                            if (a.unlocked) ++unlocked;
+                        }
+                        const uint32_t total = static_cast<uint32_t>(achs.size());
+                        if (unlocked != lastSyncedAchUnlocked_ || total != lastSyncedAchTotal_) {
+                            stats_.updateAchievements(activeSystem_->id, activeGameTitle_, unlocked, total);
+                            lastSyncedAchUnlocked_ = unlocked;
+                            lastSyncedAchTotal_ = total;
+                        }
+                    }
+                }
+            }
         } else {
             ra_.idle();
         }

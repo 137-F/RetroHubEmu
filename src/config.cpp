@@ -194,6 +194,7 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "cores_dir" && !value.empty()) cfg.coresDir = value;
         else if (key == "system_dir" && !value.empty()) cfg.systemDir = value;
         else if (key == "saves_dir" && !value.empty()) cfg.savesDir = value;
+        else if (key == "covers_dir" && !value.empty()) cfg.coversDir = value;
         else if (key == "emulators_dir" && !value.empty()) cfg.emulatorsDir = value;
         else if (key == "rpcs3_path") cfg.rpcs3Path = value;
         else if (key == "rpcs3_no_gui") cfg.rpcs3NoGui = parseBool(value, cfg.rpcs3NoGui);
@@ -220,6 +221,7 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "show_system_badges") cfg.showSystemBadges = parseBool(value, cfg.showSystemBadges);
         else if (key == "show_status_footer") cfg.showStatusFooter = parseBool(value, cfg.showStatusFooter);
         else if (key == "compact_table") cfg.compactTable = parseBool(value, cfg.compactTable);
+        else if (key == "custom_icon_path") cfg.customIconPath = value;
         else if (key == "perf_profile") cfg.perfProfile = parseInt(value, cfg.perfProfile, 0, 2);
         else if (key == "ps2_upscale") cfg.ps2Upscale = parseInt(value, cfg.ps2Upscale, 1, 4);
         else if (key == "n3ds_resolution") cfg.n3dsResolution = parseInt(value, cfg.n3dsResolution, 1, 4);
@@ -256,6 +258,7 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "cores_dir = " << coresDir << "\n";
     out << "system_dir = " << systemDir << "\n";
     out << "saves_dir = " << savesDir << "\n";
+    out << "covers_dir = " << coversDir << "\n";
     out << "emulators_dir = " << emulatorsDir << "\n";
     out << "rpcs3_path = " << rpcs3Path << "\n";
     out << "rpcs3_no_gui = " << (rpcs3NoGui ? "true" : "false") << "\n\n";
@@ -280,7 +283,8 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "panel_opacity = " << panelOpacity << "\n";
     out << "show_system_badges = " << (showSystemBadges ? "true" : "false") << "\n";
     out << "show_status_footer = " << (showStatusFooter ? "true" : "false") << "\n";
-    out << "compact_table = " << (compactTable ? "true" : "false") << "\n\n";
+    out << "compact_table = " << (compactTable ? "true" : "false") << "\n";
+    out << "custom_icon_path = " << customIconPath << "\n\n";
     out << "[Performance]\n";
     out << "perf_profile = " << perfProfile << "\n";
     out << "ps2_upscale = " << ps2Upscale << "\n";

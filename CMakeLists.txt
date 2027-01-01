@@ -63,8 +63,13 @@ add_executable(RetroHubEmu
     src/core_downloader.cpp
     src/external_launcher.cpp
     src/rpcs3_config.cpp
+    src/game_stats.cpp
     src/app.cpp
 )
+
+if(WIN32)
+    target_sources(RetroHubEmu PRIVATE assets/icon/retrohubemu.rc)
+endif()
 
 target_include_directories(RetroHubEmu PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -91,5 +96,5 @@ add_custom_command(TARGET RetroHubEmu POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/assets"
         "$<TARGET_FILE_DIR:RetroHubEmu>/assets"
-    COMMENT "Copying RetroHubEmu assets (fonts)"
+    COMMENT "Copying RetroHubEmu assets (fonts, icon)"
 )

@@ -17,6 +17,7 @@ struct AppConfig {
     std::string coresDir = "cores";
     std::string systemDir = "system";
     std::string savesDir = "saves";
+    std::string coversDir = "covers";
     std::string emulatorsDir = "emulators";
     std::string rpcs3Path;
     bool rpcs3NoGui = true;
@@ -44,6 +45,7 @@ struct AppConfig {
     bool showSystemBadges = true;
     bool showStatusFooter = true;
     bool compactTable = false;
+    std::string customIconPath;
 
     // Performance & emulation tuning (137PC defaults: i7-3770 4C/8T no AVX2, GTX 1060 5GB, 16GB RAM)
     int perfProfile = 1;            // 0=Qualidade 1080p, 1=Equilibrado 137PC [default], 2=FPS Maximo

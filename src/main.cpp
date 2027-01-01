@@ -1,10 +1,12 @@
 #include "app.hpp"
 #include "config.hpp"
 #include "core_downloader.hpp"
+#include "game_stats.hpp"
 #include "ra_client.hpp"
 #include "rpcs3_config.hpp"
 #include "systems.hpp"
 
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -73,6 +75,8 @@ int runSelfTest() {
         cfg.rpcs3ResScale = 125;
         cfg.rpcs3SpuThreads = 3;
         cfg.rpcs3AsyncShaders = false;
+        cfg.coversDir = "custom_covers";
+        cfg.customIconPath = "assets/icon/custom.png";
         const std::filesystem::path tmpCfg = "/tmp/retrohub_selftest.ini";
         check(cfg.save(tmpCfg), "Salvar config.ini (com tema, cores, RPCS3 e Performance)");
         AppConfig loaded = AppConfig::load(tmpCfg);
@@ -81,6 +85,8 @@ int runSelfTest() {
               "Carregar config.ini (tema, cor personalizada e escala)");
         check(loaded.rpcs3Path == "C:/Emulators/rpcs3/rpcs3.exe" && !loaded.rpcs3NoGui,
               "Carregar config.ini (RPCS3)");
+        check(loaded.coversDir == "custom_covers" && loaded.customIconPath == "assets/icon/custom.png",
+              "Carregar config.ini (coversDir e customIconPath)");
         check(loaded.perfProfile == 0 && loaded.ps2Upscale == 4 && loaded.n3dsResolution == 2 &&
                   loaded.anisotropicLevel == 16 && !loaded.vsyncEnabled && !loaded.bilinearFilter &&
                   !loaded.showFpsOverlay && loaded.mtvuEnabled && loaded.rpcs3ResScale == 125 &&
@@ -118,6 +124,53 @@ int runSelfTest() {
         const std::string rpcs3Api = CoreDownloader::rpcs3LatestApiUrl();
         check(rpcs3Api.find("RPCS3/rpcs3-binaries-") != std::string::npos,
               "URL automatica de release do RPCS3 (GitHub API)");
+    }
+
+    {
+        GameStatsStore store;
+        store.recordExternalLaunch(SystemId::PS3, "Demon's Souls");
+        const auto* ps3St = store.find(SystemId::PS3, "Demon's Souls");
+        check(ps3St && ps3St->sessionCount == 1 && ps3St->totalPlaySeconds == 0,
+              "GameStatsStore recordExternalLaunch (PS3 sem monitoramento de duracao)");
+
+        store.recordSessionEnd(SystemId::SNES, "Super Mario World", 120, 60.0, 58.0, 60.5);
+        store.toggleFavorite(SystemId::SNES, "Super Mario World");
+        store.setRating(SystemId::SNES, "Super Mario World", 5);
+        store.setStatus(SystemId::SNES, "Super Mario World", GamePlayStatus::Beaten);
+        store.setNotes(SystemId::SNES, "Super Mario World", "Classico [100%]");
+        store.updateAchievements(SystemId::SNES, "Super Mario World", 10, 20);
+
+        const std::filesystem::path tmpStats = "/tmp/retrohub_stats_selftest.ini";
+        check(store.save(tmpStats), "GameStatsStore save stats.ini");
+
+        GameStatsStore reloaded;
+        check(reloaded.load(tmpStats), "GameStatsStore load stats.ini");
+        const auto* snesSt = reloaded.find(SystemId::SNES, "Super Mario World");
+        check(snesSt && snesSt->totalPlaySeconds == 120 && snesSt->sessionCount == 1 &&
+                  snesSt->favorite && snesSt->rating == 5 &&
+                  snesSt->status == GamePlayStatus::Beaten &&
+                  snesSt->notes == "Classico [100%]" &&
+                  snesSt->achUnlocked == 10 && snesSt->achTotal == 20,
+              "GameStatsStore round-trip (tempo, favorito, nota, status, anotacao, RA)");
+
+        std::vector<GameEntry> lib;
+        lib.push_back({SystemId::SNES, "Super Mario World", "roms/snes/SuperMarioWorld.sfc", 512000});
+        lib.push_back({SystemId::PS3, "Demon's Souls", "roms/ps3/DemonSouls/PS3_GAME/USRDIR/EBOOT.BIN", 1024});
+        const LibraryStatsSummary sum = reloaded.computeSummary(lib);
+        check(sum.totalPlaySeconds == 120 && sum.totalSessions == 2 && sum.favorites == 1 &&
+                  sum.beatenOrMastered == 1 && sum.gamesWithAchData == 1 &&
+                  sum.avgAchievementPercent > 49.0 && sum.avgAchievementPercent < 51.0,
+              "GameStatsStore computeSummary");
+
+        const std::filesystem::path tmpCsv = "/tmp/retrohub_stats_selftest.csv";
+        check(reloaded.exportCsv(tmpCsv, lib), "GameStatsStore exportCsv sob demanda");
+        std::ifstream csvIn(tmpCsv);
+        std::string csvContent((std::istreambuf_iterator<char>(csvIn)), std::istreambuf_iterator<char>());
+        check(csvContent.find("Super Mario World") != std::string::npos &&
+                  csvContent.find("Demon's Souls") != std::string::npos,
+              "GameStatsStore exportCsv conteudo valido");
+        std::filesystem::remove(tmpStats);
+        std::filesystem::remove(tmpCsv);
     }
 
     return failures == 0 ? 0 : 1;

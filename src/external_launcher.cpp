@@ -80,4 +80,57 @@ void openUrlInBrowser(const std::string& url) {
     SDL_OpenURL(url.c_str());
 }
 
+bool openFolderInExplorer(const std::filesystem::path& dir, std::string& outError) {
+    std::error_code ec;
+    if (!dir.empty() && !std::filesystem::exists(dir, ec)) {
+        std::filesystem::create_directories(dir, ec);
+        if (ec) {
+            outError = "Falha ao criar pasta: " + dir.string();
+            return false;
+        }
+    }
+
+    const std::string absPath = std::filesystem::absolute(dir, ec).string();
+    if (ec || absPath.empty()) {
+        outError = "Caminho invalido: " + dir.string();
+        return false;
+    }
+
+#if defined(_WIN32)
+    HINSTANCE res = ShellExecuteA(nullptr, "open", absPath.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<intptr_t>(res) <= 32) {
+        outError = "Falha ao abrir pasta no Explorer (codigo " +
+                   std::to_string(reinterpret_cast<intptr_t>(res)) + ").";
+        return false;
+    }
+    return true;
+#elif defined(__APPLE__)
+    pid_t pid = fork();
+    if (pid < 0) {
+        outError = "Falha ao criar processo (fork).";
+        return false;
+    }
+    if (pid == 0) {
+        execlp("open", "open", absPath.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    return true;
+#else
+    pid_t pid = fork();
+    if (pid < 0) {
+        outError = "Falha ao criar processo (fork).";
+        return false;
+    }
+    if (pid == 0) {
+        execlp("xdg-open", "xdg-open", absPath.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    return true;
+#endif
+}
+
+void copyTextToClipboard(const std::string& text) {
+    SDL_SetClipboardText(text.c_str());
+}
+
 } // namespace retrohub
