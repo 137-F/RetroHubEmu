@@ -1,0 +1,53 @@
+#pragma once
+
+#include "systems.hpp"
+
+#include <atomic>
+#include <filesystem>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace retrohub {
+
+struct DownloadNotification {
+    std::string title;
+    std::string subtitle;
+    bool isError = false;
+};
+
+class CoreDownloader {
+public:
+    CoreDownloader() = default;
+    ~CoreDownloader();
+
+    CoreDownloader(const CoreDownloader&) = delete;
+    CoreDownloader& operator=(const CoreDownloader&) = delete;
+
+    static std::string buildCoreDownloadUrl(const std::string& coreBaseName);
+    static std::string preferredCoreName(SystemId id);
+
+    bool isDownloading() const { return busy_.load(); }
+    float progress() const { return progress_.load(); }
+    std::string statusText() const;
+
+    void downloadCoreAsync(const SystemInfo& sys, const std::filesystem::path& coresDir);
+    void downloadAllMissingAsync(const std::filesystem::path& coresDir);
+
+    std::vector<DownloadNotification> takeNotifications();
+
+private:
+    bool downloadAndExtractOne(const SystemInfo& sys, const std::filesystem::path& coresDir,
+                               int itemIndex, int itemCount, std::string& outError);
+    void setStatus(const std::string& text);
+    void pushNotification(const std::string& title, const std::string& subtitle, bool isError);
+
+    std::atomic<bool> busy_{false};
+    std::atomic<bool> shuttingDown_{false};
+    std::atomic<float> progress_{0.0f};
+    mutable std::mutex mutex_;
+    std::string statusText_ = "Pronto para baixar cores oficiais do Libretro Buildbot.";
+    std::vector<DownloadNotification> notifications_;
+};
+
+} // namespace retrohub

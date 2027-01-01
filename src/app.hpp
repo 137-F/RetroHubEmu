@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.hpp"
+#include "core_downloader.hpp"
 #include "libretro_host.hpp"
 #include "ra_client.hpp"
 #include "systems.hpp"
@@ -87,6 +88,7 @@ private:
 
     LibretroHost host_;
     RaClient ra_;
+    CoreDownloader downloader_;
 
     bool running_ = true;
     bool showMenu_ = true;

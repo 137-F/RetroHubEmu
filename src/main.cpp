@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "config.hpp"
+#include "core_downloader.hpp"
 #include "ra_client.hpp"
 #include "systems.hpp"
 
@@ -59,6 +60,12 @@ int runSelfTest() {
         check(!ra.isLoggedIn(), "Inicializacao rcheevos rc_client (estado desconectado)");
         ra.setHardcoreEnabled(true);
         check(ra.isHardcoreEnabled(), "Toggle modo Hardcore em RaClient");
+    }
+
+    {
+        const std::string ps2Url = CoreDownloader::buildCoreDownloadUrl(CoreDownloader::preferredCoreName(SystemId::PS2));
+        check(ps2Url.find("pcsx2_libretro") != std::string::npos && ps2Url.find("buildbot.libretro.com") != std::string::npos,
+              "URL automatica do core PS2 (pcsx2_libretro)");
     }
 
     return failures == 0 ? 0 : 1;

@@ -56,7 +56,7 @@ const std::vector<SystemInfo> kSystems = {
         true,
         "RetroAchievements ativo (requer BIOS e renderizacao OpenGL/Vulkan).",
         {".iso", ".chd", ".cso", ".bin", ".mdf", ".gz", ".elf"},
-        {"lrps2_libretro", "pcsx2_libretro", "pcee2_libretro", "play_libretro"},
+        {"pcsx2_libretro", "lrps2_libretro", "pcee2_libretro", "play_libretro"},
         true,
         "Coloque a BIOS do PS2 (ex.: scph39001.bin) em system/pcsx2/bios/ ou system/.",
         true,

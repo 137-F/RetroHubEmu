@@ -1544,20 +1544,37 @@ void App::renderCoresTab() {
     ImGui::PushFont(fontBrand_);
     ImGui::TextColored(accent, "CORES LIBRETRO & BIOS");
     ImGui::PopFont();
-    ImGui::TextDisabled("Coloque os cores (%s) em '%s/'.", coreSharedLibExtension().c_str(), config_.coresDir.c_str());
+    ImGui::TextDisabled("Baixe automaticamente do Libretro Buildbot ou coloque os cores (%s) em '%s/'.",
+                       coreSharedLibExtension().c_str(), config_.coresDir.c_str());
     ImGui::Spacing();
 
-    if (ImGui::BeginTable("cores_table", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
-        ImGui::TableSetupColumn("Sistema", ImGuiTableColumnFlags_WidthFixed, 175.0f);
-        ImGui::TableSetupColumn("ID RA", ImGuiTableColumnFlags_WidthFixed, 60.0f);
-        ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-        ImGui::TableSetupColumn("Core esperado", ImGuiTableColumnFlags_WidthFixed, 210.0f);
+    const bool downloading = downloader_.isDownloading();
+    ImGui::BeginDisabled(downloading);
+    if (ImGui::Button(downloading ? "Baixando cores..." : "Baixar Todos os Cores Ausentes", ImVec2(270, 36))) {
+        downloader_.downloadAllMissingAsync(config_.coresDir);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0, 16.0f);
+    ImGui::TextDisabled("%s", downloader_.statusText().c_str());
+
+    if (downloading || downloader_.progress() > 0.0f) {
+        ImGui::Spacing();
+        ImGui::ProgressBar(downloader_.progress(), ImVec2(-1, 12.0f), "");
+    }
+    ImGui::Spacing();
+
+    if (ImGui::BeginTable("cores_table", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
+        ImGui::TableSetupColumn("Sistema", ImGuiTableColumnFlags_WidthFixed, 165.0f);
+        ImGui::TableSetupColumn("ID RA", ImGuiTableColumnFlags_WidthFixed, 55.0f);
+        ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 95.0f);
+        ImGui::TableSetupColumn("Core esperado", ImGuiTableColumnFlags_WidthFixed, 195.0f);
         ImGui::TableSetupColumn("Observacoes", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Acao", ImGuiTableColumnFlags_WidthFixed, 105.0f);
         ImGui::TableHeadersRow();
 
         for (const auto& sys : getSupportedSystems()) {
             const auto found = findCoreBinary(sys, config_.coresDir);
-            ImGui::TableNextRow(0, 44.0f);
+            ImGui::TableNextRow(0, 46.0f);
             ImGui::TableSetColumnIndex(0);
             ImGui::TextColored(systemAccentColor(sys.id), "%s", sys.shortName.c_str());
             ImGui::SameLine();
@@ -1578,6 +1595,14 @@ void App::renderCoresTab() {
                 ImGui::TextColored(hasPs2Bios(config_.systemDir) ? success : warning, "%s",
                                    hasPs2Bios(config_.systemDir) ? "BIOS PS2 detectada em system/." : sys.biosHint.c_str());
             }
+            ImGui::TableSetColumnIndex(5);
+            ImGui::PushID(static_cast<int>(sys.id));
+            ImGui::BeginDisabled(downloading);
+            if (ImGui::Button(found.empty() ? "Baixar" : "Atualizar", ImVec2(-1, 28))) {
+                downloader_.downloadCoreAsync(sys, config_.coresDir);
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
         }
         ImGui::EndTable();
     }
@@ -1790,6 +1815,10 @@ void App::renderUi(int winW, int winH) {
 }
 
 void App::renderToasts(int winW, double dt) {
+    auto dlNotes = downloader_.takeNotifications();
+    for (auto& n : dlNotes) {
+        activeToasts_.push_back({n.title, n.subtitle, 4.5, n.isError});
+    }
     auto incoming = ra_.takeToasts();
     for (auto& t : incoming) {
         activeToasts_.push_back(std::move(t));
