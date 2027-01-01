@@ -2,6 +2,7 @@
 
 #include <libretro.h>
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -10,6 +11,8 @@
 #include <vector>
 
 namespace retrohub {
+
+struct AppConfig;
 
 struct MemoryDescriptorCopy {
     uint64_t flags = 0;
@@ -65,6 +68,8 @@ public:
 
     double sampleRate() const { return avInfo_.timing.sample_rate > 0.0 ? avInfo_.timing.sample_rate : 48000.0; }
     double targetFps() const { return avInfo_.timing.fps > 0.0 ? avInfo_.timing.fps : 60.0; }
+    double currentFps() const { return currentFps_; }
+    double lastFrameTimeMs() const { return lastFrameTimeMs_; }
     float aspectRatio() const {
         if (avInfo_.geometry.aspect_ratio > 0.0f) return avInfo_.geometry.aspect_ratio;
         if (frameHeight_ > 0) return static_cast<float>(frameWidth_) / static_cast<float>(frameHeight_);
@@ -82,6 +87,7 @@ public:
 
     bool usesHwRender() const { return hwRenderRequested_; }
     void setCoreOption(const std::string& key, const std::string& value);
+    void applyHardwareProfileOptions(const AppConfig& cfg);
     void notifyHwContextReset();
 
 private:
@@ -116,11 +122,17 @@ private:
 
     std::vector<MemoryDescriptorCopy> memDescriptors_;
     std::unordered_map<std::string, std::string> coreOptions_;
+    bool coreOptionsUpdated_ = false;
 
     std::vector<uint8_t> rgbaBuffer_;
     unsigned frameWidth_ = 0;
     unsigned frameHeight_ = 0;
     bool frameDirty_ = false;
+
+    double currentFps_ = 0.0;
+    double lastFrameTimeMs_ = 0.0;
+    std::chrono::steady_clock::time_point lastFrameTimestamp_{};
+    bool hasLastFrameTimestamp_ = false;
 
     std::vector<int16_t> singleAudioScratch_;
 

@@ -2,6 +2,7 @@
 #include "config.hpp"
 #include "core_downloader.hpp"
 #include "ra_client.hpp"
+#include "rpcs3_config.hpp"
 #include "systems.hpp"
 
 #include <iostream>
@@ -52,15 +53,55 @@ int runSelfTest() {
         cfg.uiRounding = 12.0f;
         cfg.rpcs3Path = "C:/Emulators/rpcs3/rpcs3.exe";
         cfg.rpcs3NoGui = false;
+        cfg.applyPerfProfile(1); // Equilibrado 137PC
+        check(cfg.perfProfile == 1 && cfg.ps2Upscale == 3 && cfg.rpcs3ResScale == 150 && cfg.rpcs3SpuThreads == 2,
+              "Perfil Equilibrado 137PC (PS2 3x, RPCS3 150%, 2 SPU)");
+        cfg.applyPerfProfile(2); // FPS Maximo
+        check(cfg.perfProfile == 2 && !cfg.vsyncEnabled && cfg.ps2Upscale <= 2 && cfg.rpcs3ResScale <= 125,
+              "Perfil FPS Maximo (vsync off, resolucao reduzida)");
+        cfg.applyPerfProfile(0); // Qualidade 1080p
+        check(cfg.perfProfile == 0 && cfg.vsyncEnabled && cfg.bilinearFilter && cfg.ps2Upscale >= 3,
+              "Perfil Qualidade 1080p (vsync on, bilinear on, alta resolucao)");
+
+        cfg.ps2Upscale = 4;
+        cfg.n3dsResolution = 2;
+        cfg.anisotropicLevel = 16;
+        cfg.vsyncEnabled = false;
+        cfg.bilinearFilter = false;
+        cfg.showFpsOverlay = false;
+        cfg.mtvuEnabled = true;
+        cfg.rpcs3ResScale = 125;
+        cfg.rpcs3SpuThreads = 3;
+        cfg.rpcs3AsyncShaders = false;
         const std::filesystem::path tmpCfg = "/tmp/retrohub_selftest.ini";
-        check(cfg.save(tmpCfg), "Salvar config.ini (com tema, cores e RPCS3)");
+        check(cfg.save(tmpCfg), "Salvar config.ini (com tema, cores, RPCS3 e Performance)");
         AppConfig loaded = AppConfig::load(tmpCfg);
         check(loaded.raUsername == "tester" && loaded.raHardcore, "Carregar config.ini (RA)");
         check(loaded.themePreset == 2 && loaded.colorAccent == "#d4a85a" && loaded.uiScale > 1.1f,
               "Carregar config.ini (tema, cor personalizada e escala)");
         check(loaded.rpcs3Path == "C:/Emulators/rpcs3/rpcs3.exe" && !loaded.rpcs3NoGui,
               "Carregar config.ini (RPCS3)");
+        check(loaded.perfProfile == 0 && loaded.ps2Upscale == 4 && loaded.n3dsResolution == 2 &&
+                  loaded.anisotropicLevel == 16 && !loaded.vsyncEnabled && !loaded.bilinearFilter &&
+                  !loaded.showFpsOverlay && loaded.mtvuEnabled && loaded.rpcs3ResScale == 125 &&
+                  loaded.rpcs3SpuThreads == 3 && !loaded.rpcs3AsyncShaders,
+              "Carregar config.ini ([Performance])");
         std::filesystem::remove(tmpCfg);
+    }
+
+    {
+        Rpcs3TuningParams params;
+        params.resolutionScale = 150;
+        params.spuThreads = 2;
+        params.anisotropicFilter = 8;
+        params.asyncShaders = true;
+        params.vsync = true;
+        const std::string yaml = generateRpcs3ConfigYaml(params);
+        check(yaml.find("Vulkan") != std::string::npos &&
+                  yaml.find("Async Shader Recompiler") != std::string::npos &&
+                  yaml.find("Preferred SPU Threads: 2") != std::string::npos &&
+                  yaml.find("Resolution Scale: 150") != std::string::npos,
+              "Geracao config.yml RPCS3 (Vulkan, Async Shaders, 2 SPU, 150%)");
     }
 
     {

@@ -1,5 +1,6 @@
 #include "app.hpp"
 #include "external_launcher.hpp"
+#include "rpcs3_config.hpp"
 
 #include <imgui.h>
 #include <imgui_impl_opengl2.h>
@@ -506,7 +507,7 @@ bool App::init() {
         return false;
     }
     SDL_GL_MakeCurrent(window_, glContext_);
-    SDL_GL_SetSwapInterval(1);
+    SDL_GL_SetSwapInterval(config_.vsyncEnabled ? 1 : 0);
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -520,8 +521,7 @@ bool App::init() {
 
     glGenTextures(1, &videoTexture_);
     glBindTexture(GL_TEXTURE_2D, videoTexture_);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    applyVideoFilter();
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
@@ -718,6 +718,7 @@ void App::launchGame(const std::filesystem::path& romPath) {
     }
 
     stopGame();
+    host_.applyHardwareProfileOptions(config_);
 
     std::string err;
     if (!host_.loadCore(corePath, err)) {
@@ -764,6 +765,16 @@ void App::stopGame() {
     if (audioDevice_ != 0) {
         SDL_ClearQueuedAudio(audioDevice_);
     }
+}
+
+void App::applyVideoFilter() {
+    if (videoTexture_ == 0) {
+        return;
+    }
+    const GLint filter = config_.bilinearFilter ? GL_LINEAR : GL_NEAREST;
+    glBindTexture(GL_TEXTURE_2D, videoTexture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 }
 
 void App::uploadVideoTexture() {
@@ -1792,6 +1803,135 @@ void App::renderSettingsTab() {
     ImGui::Checkbox("Login automatico no RA", &config_.raAutoLogin);
 
     ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "GRAFICOS & FPS — 137PC (i7-3770 + GTX 1060 5GB)");
+    ImGui::PopFont();
+    ImGui::TextDisabled("Perfis otimizados para i7-3770 (4C/8T, sem AVX2), 16GB RAM e GTX 1060 5GB.");
+    ImGui::Spacing();
+
+    constexpr const char* kPerfPresetNames[3] = {
+        "Qualidade 1080p",
+        "Equilibrado 137PC",
+        "FPS Maximo",
+    };
+    for (int i = 0; i < 3; ++i) {
+        if (i > 0) ImGui::SameLine();
+        const bool selected = (config_.perfProfile == i);
+        if (selected) {
+            ImGui::PushStyleColor(ImGuiCol_Border, accent);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 2.0f);
+        }
+        if (ImGui::Button(kPerfPresetNames[i], ImVec2(190, 36))) {
+            config_.applyPerfProfile(i);
+            SDL_GL_SetSwapInterval(config_.vsyncEnabled ? 1 : 0);
+            applyVideoFilter();
+            ra_.pushToast("Perfil aplicado", kPerfPresetNames[i], 2.5, false);
+        }
+        if (selected) {
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+        }
+    }
+
+    ImGui::Spacing();
+
+    if (ImGui::BeginTable("perf_grid", 2, ImGuiTableFlags_None)) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+
+        constexpr const char* kPs2UpscaleLabels[] = {
+            "1x (Nativo)", "2x (720p)", "3x (1080p)", "4x (1440p)"
+        };
+        int ps2Idx = std::clamp(config_.ps2Upscale - 1, 0, 3);
+        ImGui::SetNextItemWidth(220.0f);
+        if (ImGui::Combo("Resolucao Interna PS2", &ps2Idx, kPs2UpscaleLabels, 4)) {
+            config_.ps2Upscale = ps2Idx + 1;
+        }
+
+        constexpr const char* kN3dsResLabels[] = {
+            "1x (Nativo)", "2x (480p)", "3x (720p)", "4x (1080p)"
+        };
+        int n3dsIdx = std::clamp(config_.n3dsResolution - 1, 0, 3);
+        ImGui::SetNextItemWidth(220.0f);
+        if (ImGui::Combo("Resolucao Interna 3DS", &n3dsIdx, kN3dsResLabels, 4)) {
+            config_.n3dsResolution = n3dsIdx + 1;
+        }
+
+        constexpr int kAnisoValues[] = {0, 2, 4, 8, 16};
+        constexpr const char* kAnisoLabels[] = {"Off (0x)", "2x", "4x", "8x", "16x"};
+        int anisoIdx = 3; // default 8x
+        for (int i = 0; i < 5; ++i) {
+            if (config_.anisotropicLevel == kAnisoValues[i]) {
+                anisoIdx = i;
+                break;
+            }
+        }
+        ImGui::SetNextItemWidth(220.0f);
+        if (ImGui::Combo("Filtro Anisotropico", &anisoIdx, kAnisoLabels, 5)) {
+            config_.anisotropicLevel = kAnisoValues[anisoIdx];
+        }
+
+        ImGui::Checkbox("MTVU (PS2 Multi-Threaded VU)", &config_.mtvuEnabled);
+        if (ImGui::Checkbox("VSync", &config_.vsyncEnabled)) {
+            SDL_GL_SetSwapInterval(config_.vsyncEnabled ? 1 : 0);
+        }
+        if (ImGui::Checkbox("Filtro Bilinear (Suavizar Imagem)", &config_.bilinearFilter)) {
+            applyVideoFilter();
+        }
+        ImGui::Checkbox("Mostrar Overlay de FPS", &config_.showFpsOverlay);
+
+        ImGui::TableSetColumnIndex(1);
+
+        constexpr int kRpcs3ScaleValues[] = {100, 125, 150, 200};
+        constexpr const char* kRpcs3ScaleLabels[] = {
+            "100% (720p)", "125% (900p)", "150% (1080p)", "200% (1440p)"
+        };
+        int rpcs3Idx = 2; // default 150%
+        for (int i = 0; i < 4; ++i) {
+            if (config_.rpcs3ResScale == kRpcs3ScaleValues[i]) {
+                rpcs3Idx = i;
+                break;
+            }
+        }
+        ImGui::SetNextItemWidth(220.0f);
+        if (ImGui::Combo("Escala de Resolucao RPCS3", &rpcs3Idx, kRpcs3ScaleLabels, 4)) {
+            config_.rpcs3ResScale = kRpcs3ScaleValues[rpcs3Idx];
+        }
+
+        ImGui::SetNextItemWidth(220.0f);
+        ImGui::SliderInt("SPU Threads (RPCS3)", &config_.rpcs3SpuThreads, 1, 6, "%d threads");
+        ImGui::Checkbox("Async Shaders (RPCS3)", &config_.rpcs3AsyncShaders);
+
+        ImGui::Spacing();
+        if (ImGui::Button("Aplicar Perfil no RPCS3 (config.yml)", ImVec2(290, 36))) {
+            Rpcs3TuningParams params;
+            params.resolutionScale = config_.rpcs3ResScale;
+            params.spuThreads = config_.rpcs3SpuThreads;
+            params.anisotropicFilter = config_.anisotropicLevel;
+            params.asyncShaders = config_.rpcs3AsyncShaders;
+            params.vsync = config_.vsyncEnabled;
+            params.frameLimit = 60;
+
+            std::filesystem::path outPath;
+            std::string outErr;
+            const std::string emuDir = emulatorsDirBuf_[0] != '\0' ? std::string(emulatorsDirBuf_) : config_.emulatorsDir;
+            const std::string rpcs3Exe = rpcs3PathBuf_[0] != '\0' ? std::string(rpcs3PathBuf_) : config_.rpcs3Path;
+            if (applyRpcs3ConfigProfile(emuDir, rpcs3Exe, params, outPath, outErr)) {
+                appendLog("RPCS3 config.yml salvo em: " + outPath.string());
+                ra_.pushToast("RPCS3 configurado", outPath.string(), 4.5, false);
+            } else {
+                appendLog("Falha ao aplicar config.yml do RPCS3: " + outErr);
+                ra_.pushToast("Erro ao configurar RPCS3", outErr, 5.0, true);
+            }
+        }
+
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
     if (ImGui::Button("Salvar Configuracoes", ImVec2(200, 36))) {
         config_.romsDir = romsDirBuf_;
         config_.coresDir = coresDirBuf_;
@@ -1802,6 +1942,8 @@ void App::renderSettingsTab() {
         config_.raHost = raHostBuf_;
         host_.setDirectories(config_.systemDir, config_.savesDir);
         ra_.setHost(config_.raHost);
+        SDL_GL_SetSwapInterval(config_.vsyncEnabled ? 1 : 0);
+        applyVideoFilter();
         config_.save(configPath_);
         rescanLibrary();
         ra_.pushToast("Configuracoes salvas", configPath_.filename().string(), 3.0, false);
@@ -1816,6 +1958,7 @@ void App::renderSettingsTab() {
     ImGui::BulletText("Teclado: Setas/WASD = D-Pad | Z=B | X=A | C=X | V=Y | Q=L | E=R | Enter=Start | Backspace=Select");
     ImGui::BulletText("Gamepad SDL: mapeamento automatico (Xbox / PlayStation / 8BitDo)");
 
+    ImGui::Spacing();
     ImGui::EndChild();
 }
 
@@ -1879,6 +2022,49 @@ void App::renderUi(int winW, int winH) {
     ImGui::EndChild();
 
     ImGui::End();
+}
+
+void App::renderFpsOverlay() {
+    const ImVec4 bg = hexToColor(config_.colorBg, 0.78f);
+    const ImVec4 accent = hexToColor(config_.colorAccent, 1.0f);
+    const ImVec4 text = hexToColor(config_.colorText, 1.0f);
+
+    const double fps = host_.currentFps();
+    const double frameMs = host_.lastFrameTimeMs();
+
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.1f FPS  |  %.2f ms", fps, frameMs);
+
+    ImGui::SetNextWindowPos(ImVec2(16.0f, 16.0f), ImGuiCond_Always);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                                   ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground;
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    if (ImGui::Begin("##fps_overlay", nullptr, flags)) {
+        ImGui::PushFont(fontSmall_);
+        const ImVec2 txtSz = ImGui::CalcTextSize(buf);
+        const float padX = 14.0f;
+        const float padY = 6.0f;
+        const float dotArea = 14.0f;
+        const float pillW = txtSz.x + padX * 2.0f + dotArea;
+        const float pillH = txtSz.y + padY * 2.0f;
+        const float rounding = pillH * 0.5f;
+
+        const ImVec2 pMin = ImGui::GetCursorScreenPos();
+        const ImVec2 pMax(pMin.x + pillW, pMin.y + pillH);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+
+        draw->AddRectFilled(pMin, pMax, toU32(bg), rounding);
+        draw->AddRect(pMin, pMax, toU32(accent, 0.72f), rounding, 0, 1.2f);
+        draw->AddCircleFilled(ImVec2(pMin.x + padX + 3.0f, pMin.y + pillH * 0.5f), 3.2f, toU32(accent));
+        draw->AddText(ImVec2(pMin.x + padX + dotArea, pMin.y + padY), toU32(text), buf);
+
+        ImGui::Dummy(ImVec2(pillW, pillH));
+        ImGui::PopFont();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
 }
 
 void App::renderToasts(int winW, double dt) {
@@ -1981,6 +2167,8 @@ int App::run() {
 
         if (showMenu_ || !host_.isGameLoaded()) {
             renderUi(winW, winH);
+        } else if (config_.showFpsOverlay) {
+            renderFpsOverlay();
         }
         renderToasts(winW, dt);
 

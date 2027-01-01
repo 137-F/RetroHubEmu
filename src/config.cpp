@@ -36,6 +36,15 @@ float parseFloat(const std::string& val, float fallback, float minVal, float max
     }
 }
 
+int parseInt(const std::string& val, int fallback, int minVal, int maxVal) {
+    try {
+        int v = std::stoi(val);
+        return std::clamp(v, minVal, maxVal);
+    } catch (...) {
+        return fallback;
+    }
+}
+
 bool isValidHexColor(const std::string& val) {
     if (val.size() != 7 || val[0] != '#') {
         return false;
@@ -109,6 +118,52 @@ void AppConfig::applyThemePreset(int presetIndex) {
     }
 }
 
+void AppConfig::applyPerfProfile(int profileIndex) {
+    perfProfile = std::clamp(profileIndex, 0, 2);
+    switch (perfProfile) {
+        case 0: // Qualidade 1080p (GTX 1060 5GB headroom)
+            ps2Upscale = 4;            // 1440p supersampled
+            n3dsResolution = 4;        // 1080p
+            vsyncEnabled = true;
+            bilinearFilter = true;
+            showFpsOverlay = true;
+            mtvuEnabled = true;
+            anisotropicLevel = 16;
+            audioBufferMs = 64;
+            rpcs3ResScale = 150;       // 1080p
+            rpcs3SpuThreads = 2;       // Ideal for i7-3770 4C/8T
+            rpcs3AsyncShaders = true;
+            break;
+        case 2: // FPS Maximo (CPU-bound scenes on i7-3770)
+            ps2Upscale = 2;            // 720p
+            n3dsResolution = 2;        // 480p
+            vsyncEnabled = false;
+            bilinearFilter = false;
+            showFpsOverlay = true;
+            mtvuEnabled = true;
+            anisotropicLevel = 4;
+            audioBufferMs = 48;
+            rpcs3ResScale = 100;       // 720p
+            rpcs3SpuThreads = 3;
+            rpcs3AsyncShaders = true;
+            break;
+        case 1: // Equilibrado 137PC (default)
+        default:
+            ps2Upscale = 3;            // 1080p
+            n3dsResolution = 3;        // 720p
+            vsyncEnabled = true;
+            bilinearFilter = true;
+            showFpsOverlay = true;
+            mtvuEnabled = true;
+            anisotropicLevel = 8;
+            audioBufferMs = 64;
+            rpcs3ResScale = 150;       // 1080p
+            rpcs3SpuThreads = 2;
+            rpcs3AsyncShaders = true;
+            break;
+    }
+}
+
 AppConfig AppConfig::load(const std::filesystem::path& path) {
     AppConfig cfg;
     std::ifstream in(path);
@@ -165,6 +220,18 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "show_system_badges") cfg.showSystemBadges = parseBool(value, cfg.showSystemBadges);
         else if (key == "show_status_footer") cfg.showStatusFooter = parseBool(value, cfg.showStatusFooter);
         else if (key == "compact_table") cfg.compactTable = parseBool(value, cfg.compactTable);
+        else if (key == "perf_profile") cfg.perfProfile = parseInt(value, cfg.perfProfile, 0, 2);
+        else if (key == "ps2_upscale") cfg.ps2Upscale = parseInt(value, cfg.ps2Upscale, 1, 4);
+        else if (key == "n3ds_resolution") cfg.n3dsResolution = parseInt(value, cfg.n3dsResolution, 1, 4);
+        else if (key == "vsync_enabled") cfg.vsyncEnabled = parseBool(value, cfg.vsyncEnabled);
+        else if (key == "bilinear_filter") cfg.bilinearFilter = parseBool(value, cfg.bilinearFilter);
+        else if (key == "show_fps_overlay") cfg.showFpsOverlay = parseBool(value, cfg.showFpsOverlay);
+        else if (key == "mtvu_enabled") cfg.mtvuEnabled = parseBool(value, cfg.mtvuEnabled);
+        else if (key == "anisotropic_level") cfg.anisotropicLevel = parseInt(value, cfg.anisotropicLevel, 0, 16);
+        else if (key == "audio_buffer_ms") cfg.audioBufferMs = parseInt(value, cfg.audioBufferMs, 16, 256);
+        else if (key == "rpcs3_res_scale") cfg.rpcs3ResScale = parseInt(value, cfg.rpcs3ResScale, 50, 300);
+        else if (key == "rpcs3_spu_threads") cfg.rpcs3SpuThreads = parseInt(value, cfg.rpcs3SpuThreads, 1, 6);
+        else if (key == "rpcs3_async_shaders") cfg.rpcs3AsyncShaders = parseBool(value, cfg.rpcs3AsyncShaders);
     }
     return cfg;
 }
@@ -213,7 +280,20 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "panel_opacity = " << panelOpacity << "\n";
     out << "show_system_badges = " << (showSystemBadges ? "true" : "false") << "\n";
     out << "show_status_footer = " << (showStatusFooter ? "true" : "false") << "\n";
-    out << "compact_table = " << (compactTable ? "true" : "false") << "\n";
+    out << "compact_table = " << (compactTable ? "true" : "false") << "\n\n";
+    out << "[Performance]\n";
+    out << "perf_profile = " << perfProfile << "\n";
+    out << "ps2_upscale = " << ps2Upscale << "\n";
+    out << "n3ds_resolution = " << n3dsResolution << "\n";
+    out << "vsync_enabled = " << (vsyncEnabled ? "true" : "false") << "\n";
+    out << "bilinear_filter = " << (bilinearFilter ? "true" : "false") << "\n";
+    out << "show_fps_overlay = " << (showFpsOverlay ? "true" : "false") << "\n";
+    out << "mtvu_enabled = " << (mtvuEnabled ? "true" : "false") << "\n";
+    out << "anisotropic_level = " << anisotropicLevel << "\n";
+    out << "audio_buffer_ms = " << audioBufferMs << "\n";
+    out << "rpcs3_res_scale = " << rpcs3ResScale << "\n";
+    out << "rpcs3_spu_threads = " << rpcs3SpuThreads << "\n";
+    out << "rpcs3_async_shaders = " << (rpcs3AsyncShaders ? "true" : "false") << "\n";
     return out.good();
 }
 

@@ -4,6 +4,7 @@
 #include "core_downloader.hpp"
 #include "libretro_host.hpp"
 #include "ra_client.hpp"
+#include "rpcs3_config.hpp"
 #include "systems.hpp"
 
 #include <SDL.h>
@@ -57,7 +58,9 @@ private:
     void renderCustomizeTab();
     void renderSettingsTab();
     void renderLogTab();
+    void renderFpsOverlay();
     void renderToasts(int winW, double dt);
+    void applyVideoFilter();
     void renderCompletionRing(float progress, float radius, const char* label);
     GLuint getCoverTexture(const std::string& stem, int* outW = nullptr, int* outH = nullptr);
     void releaseCoverTextures();

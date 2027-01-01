@@ -45,7 +45,22 @@ struct AppConfig {
     bool showStatusFooter = true;
     bool compactTable = false;
 
+    // Performance & emulation tuning (137PC defaults: i7-3770 4C/8T no AVX2, GTX 1060 5GB, 16GB RAM)
+    int perfProfile = 1;            // 0=Qualidade 1080p, 1=Equilibrado 137PC [default], 2=FPS Maximo
+    int ps2Upscale = 3;             // 1=Nativo, 2=720p, 3=1080p, 4=1440p
+    int n3dsResolution = 3;         // 1=Nativo, 2=480p, 3=720p, 4=1080p
+    bool vsyncEnabled = true;
+    bool bilinearFilter = true;
+    bool showFpsOverlay = true;
+    bool mtvuEnabled = true;
+    int anisotropicLevel = 8;       // 0/2/4/8/16
+    int audioBufferMs = 64;
+    int rpcs3ResScale = 150;        // 100=720p, 125=900p, 150=1080p, 200=1440p
+    int rpcs3SpuThreads = 2;
+    bool rpcs3AsyncShaders = true;
+
     void applyThemePreset(int presetIndex);
+    void applyPerfProfile(int profileIndex);
     static AppConfig load(const std::filesystem::path& path);
     bool save(const std::filesystem::path& path) const;
 };

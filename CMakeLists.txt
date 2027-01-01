@@ -62,6 +62,7 @@ add_executable(RetroHubEmu
     src/ra_client.cpp
     src/core_downloader.cpp
     src/external_launcher.cpp
+    src/rpcs3_config.cpp
     src/app.cpp
 )
 

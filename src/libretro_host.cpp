@@ -1,6 +1,8 @@
 #include "libretro_host.hpp"
+#include "config.hpp"
 
 #include <SDL.h>
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -103,7 +105,65 @@ void LibretroHost::setLogCallback(LogCallback cb) {
 }
 
 void LibretroHost::setCoreOption(const std::string& key, const std::string& value) {
-    coreOptions_[key] = value;
+    auto it = coreOptions_.find(key);
+    if (it == coreOptions_.end() || it->second != value) {
+        coreOptions_[key] = value;
+        coreOptionsUpdated_ = true;
+    }
+}
+
+void LibretroHost::applyHardwareProfileOptions(const AppConfig& cfg) {
+    // 137PC profile: Intel Core i7-3770 (4C/8T Ivy Bridge, no AVX2), 16GB RAM, GTX 1060 5GB (OpenGL/Vulkan).
+    const int ps2Scale = std::clamp(cfg.ps2Upscale, 1, 4);
+    const int n3dsScale = std::clamp(cfg.n3dsResolution, 1, 4);
+    const int aniso = std::clamp(cfg.anisotropicLevel, 0, 16);
+    const std::string ps2ScaleStr = std::to_string(ps2Scale);
+    const std::string n3dsScaleStr = std::to_string(n3dsScale);
+    const std::string anisoStr = std::to_string(aniso);
+    const std::string mtvuStr = cfg.mtvuEnabled ? "enabled" : "disabled";
+    const std::string bilinearStr = cfg.bilinearFilter ? "enabled" : "disabled";
+    const std::string vsyncStr = cfg.vsyncEnabled ? "enabled" : "disabled";
+
+    // PCSX2 / LRPS2 (OpenGL matches LibretroHost's current SDL GL HW context)
+    setCoreOption("pcsx2_renderer", "OpenGL");
+    setCoreOption("pcsx2_upscale_multiplier", ps2ScaleStr);
+    setCoreOption("pcsx2_speedhacks_mtvu", mtvuStr);
+    setCoreOption("pcsx2_anisotropic_filtering", anisoStr);
+    setCoreOption("pcsx2_deinterlace_mode", cfg.perfProfile == 2 ? "none" : "automatic");
+    setCoreOption("pcsx2_fast_boot", "enabled");
+    setCoreOption("pcsx2_enable_hw_hacks", "enabled");
+    setCoreOption("pcsx2_trilinear_filtering", cfg.bilinearFilter ? "automatic" : "disabled");
+    setCoreOption("pcsx2_speedhacks_presets", cfg.perfProfile == 2 ? "3" : "2");
+
+    // Snes9x
+    setCoreOption("snes9x_aspect", "4:3");
+    setCoreOption("snes9x_gfx_transp", "enabled");
+    setCoreOption("snes9x_gfx_hires", "enabled");
+    setCoreOption("snes9x_audio_interpolation", "gaussian");
+    setCoreOption("snes9x_overclock_superfx", "100%");
+    setCoreOption("snes9x_overclock_cycles", "disabled");
+    setCoreOption("snes9x_blargg", "disabled");
+
+    // mGBA (no frameskip on i7-3770)
+    setCoreOption("mgba_frameskip", "0");
+    setCoreOption("mgba_interframe_blending", cfg.bilinearFilter ? "smart" : "OFF");
+    setCoreOption("mgba_idle_optimization", "Remove Known");
+    setCoreOption("mgba_use_bios", "ON");
+    setCoreOption("mgba_skip_bios", "OFF");
+
+    // Azahar / Citra (3DS)
+    for (const char* prefix : {"azahar_", "citra_"}) {
+        const std::string p(prefix);
+        setCoreOption(p + "resolution_factor", n3dsScaleStr);
+        setCoreOption(p + "use_hw_shader", "enabled");
+        setCoreOption(p + "use_shader_jit", "enabled");
+        setCoreOption(p + "use_cpu_jit", "enabled");
+        setCoreOption(p + "linear_filter", bilinearStr);
+        setCoreOption(p + "use_vsync_new", vsyncStr);
+        setCoreOption(p + "use_vsync", vsyncStr);
+        setCoreOption(p + "is_new_3ds", "New 3DS");
+        setCoreOption(p + "texture_filter", "none");
+    }
 }
 
 void LibretroHost::log(const std::string& line) {
@@ -186,6 +246,9 @@ void LibretroHost::unloadGame() {
     frameHeight_ = 0;
     rgbaBuffer_.clear();
     frameDirty_ = false;
+    currentFps_ = 0.0;
+    lastFrameTimeMs_ = 0.0;
+    hasLastFrameTimestamp_ = false;
 }
 
 void LibretroHost::unloadCore() {
@@ -266,7 +329,21 @@ void LibretroHost::notifyHwContextReset() {
 
 void LibretroHost::runFrame() {
     if (gameLoaded_ && fn_retro_run) {
+        const auto start = std::chrono::steady_clock::now();
         fn_retro_run();
+        const auto end = std::chrono::steady_clock::now();
+        lastFrameTimeMs_ = std::chrono::duration<double, std::milli>(end - start).count();
+
+        if (hasLastFrameTimestamp_) {
+            const double deltaSec = std::chrono::duration<double>(end - lastFrameTimestamp_).count();
+            if (deltaSec > 0.0001 && deltaSec < 2.0) {
+                const double instFps = 1.0 / deltaSec;
+                constexpr double kAlpha = 0.15;
+                currentFps_ = (currentFps_ <= 0.0) ? instFps : (currentFps_ * (1.0 - kAlpha) + instFps * kAlpha);
+            }
+        }
+        lastFrameTimestamp_ = end;
+        hasLastFrameTimestamp_ = true;
     }
 }
 
@@ -445,6 +522,24 @@ bool LibretroHost::handleEnvironment(unsigned cmd, void* data) {
             }
             return true;
         }
+        case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION: {
+            if (!data) return false;
+            *static_cast<unsigned*>(data) = 2;
+            return true;
+        }
+        case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2: {
+            if (!data) return false;
+            const auto* opts = static_cast<const struct retro_core_options_v2*>(data);
+            if (opts->definitions) {
+                for (size_t i = 0; opts->definitions[i].key != nullptr; ++i) {
+                    const auto& def = opts->definitions[i];
+                    if (def.default_value && coreOptions_.find(def.key) == coreOptions_.end()) {
+                        coreOptions_[def.key] = def.default_value;
+                    }
+                }
+            }
+            return true;
+        }
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
             auto* var = static_cast<struct retro_variable*>(data);
             if (var && var->key) {
@@ -458,7 +553,9 @@ bool LibretroHost::handleEnvironment(unsigned cmd, void* data) {
             return false;
         }
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE: {
-            *static_cast<bool*>(data) = false;
+            if (!data) return false;
+            *static_cast<bool*>(data) = coreOptionsUpdated_;
+            coreOptionsUpdated_ = false;
             return true;
         }
         case RETRO_ENVIRONMENT_SET_VARIABLES:
