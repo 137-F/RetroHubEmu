@@ -13,6 +13,7 @@ enum class SystemId {
     GBA,
     PS2,
     N3DS,
+    Wii,
 };
 
 struct SystemInfo {

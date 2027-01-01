@@ -90,6 +90,7 @@ ImVec4 systemAccentColor(SystemId id) {
         case SystemId::GBA:  return ImVec4(0.35f, 0.68f, 0.98f, 1.0f); // Safira
         case SystemId::PS2:  return ImVec4(0.24f, 0.80f, 0.64f, 1.0f); // Esmeralda
         case SystemId::N3DS: return ImVec4(0.92f, 0.41f, 0.52f, 1.0f); // Rubi Coral
+        case SystemId::Wii:  return ImVec4(0.56f, 0.80f, 0.96f, 1.0f); // Prata-Ciano Wii
         default:             return ImVec4(0.78f, 0.66f, 0.43f, 1.0f); // Champagne Gold
     }
 }
@@ -194,6 +195,17 @@ void drawSystemIcon(ImDrawList* draw, SystemId id, ImVec2 center, float size, Im
                           ImVec2(center.x + h * 0.46f, center.y - h * 0.36f), color, t * 0.7f);
             draw->AddRect(ImVec2(center.x - h * 0.32f, center.y + h * 0.20f),
                           ImVec2(center.x + h * 0.32f, center.y + h * 0.52f), color, 1.0f, 0, t * 0.8f);
+            break;
+        }
+        case SystemId::Wii: {
+            // Sleek vertical Wii console silhouette + disc slot line + stand base
+            draw->AddRect(ImVec2(center.x - h * 0.44f, center.y - h * 0.82f),
+                          ImVec2(center.x + h * 0.44f, center.y + h * 0.72f), color, 2.0f, 0, t);
+            draw->AddLine(ImVec2(center.x + h * 0.14f, center.y - h * 0.56f),
+                          ImVec2(center.x + h * 0.14f, center.y + h * 0.36f), color, t * 1.1f);
+            draw->AddCircleFilled(ImVec2(center.x - h * 0.16f, center.y - h * 0.54f), 1.3f, color);
+            draw->AddLine(ImVec2(center.x - h * 0.62f, center.y + h * 0.82f),
+                          ImVec2(center.x + h * 0.62f, center.y + h * 0.82f), color, t * 1.1f);
             break;
         }
         default:
@@ -657,7 +669,7 @@ bool App::init() {
         ra_.loginWithToken(config_.raUsername, config_.raToken);
     }
 
-    updateController();
+    updateController(false);
     rescanLibrary();
     appendLog("RetroHubEmu iniciado — Luxury Emulation Suite.");
 
@@ -717,58 +729,104 @@ void App::handleAudioSamples(const int16_t* data, size_t frames) {
     }
 }
 
-void App::updateController() {
-    if (controller_) {
-        if (SDL_GameControllerGetAttached(controller_)) {
-            return;
-        }
-        SDL_GameControllerClose(controller_);
-        controller_ = nullptr;
-    }
-    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+void App::updateController(bool notifyToasts) {
+    const std::string prevName = controller_ && SDL_GameControllerName(controller_)
+        ? std::string(SDL_GameControllerName(controller_))
+        : std::string();
+    const bool hadController = (controller_ != nullptr);
+    const size_t prevCount = connectedControllers_.size();
+
+    connectedControllers_.clear();
+    const int numJoysticks = SDL_NumJoysticks();
+    for (int i = 0; i < numJoysticks; ++i) {
         if (SDL_IsGameController(i)) {
-            controller_ = SDL_GameControllerOpen(i);
-            if (controller_) {
-                appendLog(std::string("Controle conectado: ") + SDL_GameControllerName(controller_));
-                break;
+            const char* rawName = SDL_GameControllerNameForIndex(i);
+            std::string name = (rawName && rawName[0] != '\0')
+                ? std::string(rawName)
+                : ("Controle #" + std::to_string(connectedControllers_.size() + 1));
+            connectedControllers_.push_back({i, name});
+        }
+    }
+
+    if (connectedControllers_.empty()) {
+        if (controller_) {
+            SDL_GameControllerClose(controller_);
+            controller_ = nullptr;
+            activeControllerDeviceIndex_ = -1;
+        }
+        if (hadController) {
+            const std::string label = prevName.empty() ? "Gamepad" : prevName;
+            appendLog("Controle desconectado: " + label);
+            if (notifyToasts) {
+                ra_.pushToast("Controle desconectado", label, 3.0, false);
             }
         }
+        return;
+    }
+
+    int targetSlot = config_.controls.preferredControllerIndex;
+    if (targetSlot < 0 || targetSlot >= static_cast<int>(connectedControllers_.size())) {
+        targetSlot = 0;
+    }
+    const ConnectedController& target = connectedControllers_[static_cast<size_t>(targetSlot)];
+
+    if (controller_ && SDL_GameControllerGetAttached(controller_) && activeControllerDeviceIndex_ == target.deviceIndex) {
+        if (notifyToasts && connectedControllers_.size() > prevCount) {
+            ra_.pushToast("Controle conectado", connectedControllers_.back().name, 3.0, false);
+        } else if (notifyToasts && connectedControllers_.size() < prevCount) {
+            ra_.pushToast("Controle desconectado", "Dispositivo removido.", 3.0, false);
+        }
+        return;
+    }
+
+    if (controller_) {
+        SDL_GameControllerClose(controller_);
+        controller_ = nullptr;
+        activeControllerDeviceIndex_ = -1;
+    }
+
+    controller_ = SDL_GameControllerOpen(target.deviceIndex);
+    if (controller_) {
+        activeControllerDeviceIndex_ = target.deviceIndex;
+        const char* openedName = SDL_GameControllerName(controller_);
+        const std::string finalName = (openedName && openedName[0] != '\0') ? std::string(openedName) : target.name;
+        appendLog("Controle conectado: " + finalName);
+        if (notifyToasts) {
+            ra_.pushToast("Controle conectado", finalName, 3.0, false);
+        }
+    } else if (hadController && notifyToasts) {
+        ra_.pushToast("Controle desconectado", prevName.empty() ? "Gamepad" : prevName, 3.0, false);
     }
 }
 
-int16_t App::pollInputState(unsigned port, unsigned device, unsigned /*index*/, unsigned id) {
-    if (port != 0 || device != RETRO_DEVICE_JOYPAD || showMenu_) {
+int16_t App::pollInputState(unsigned port, unsigned device, unsigned index, unsigned id) {
+    if (port != 0 || showMenu_) {
+        return 0;
+    }
+
+    if (device == RETRO_DEVICE_ANALOG) {
+        return config_.controls.pollAnalog(index, id, controller_);
+    }
+
+    if (device != RETRO_DEVICE_JOYPAD) {
         return 0;
     }
 
     const Uint8* keys = SDL_GetKeyboardState(nullptr);
-    auto checkKey = [&](SDL_Scancode sc) { return keys && keys[sc] != 0; };
-    auto checkPad = [&](SDL_GameControllerButton btn) {
-        return controller_ && SDL_GameControllerGetButton(controller_, btn) != 0;
-    };
-
-    switch (id) {
-        case RETRO_DEVICE_ID_JOYPAD_UP:     return (checkKey(SDL_SCANCODE_UP) || checkKey(SDL_SCANCODE_W) || checkPad(SDL_CONTROLLER_BUTTON_DPAD_UP)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_DOWN:   return (checkKey(SDL_SCANCODE_DOWN) || checkKey(SDL_SCANCODE_S) || checkPad(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_LEFT:   return (checkKey(SDL_SCANCODE_LEFT) || checkKey(SDL_SCANCODE_A) || checkPad(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_RIGHT:  return (checkKey(SDL_SCANCODE_RIGHT) || checkKey(SDL_SCANCODE_D) || checkPad(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_A:      return (checkKey(SDL_SCANCODE_X) || checkPad(SDL_CONTROLLER_BUTTON_B)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_B:      return (checkKey(SDL_SCANCODE_Z) || checkPad(SDL_CONTROLLER_BUTTON_A)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_X:      return (checkKey(SDL_SCANCODE_C) || checkPad(SDL_CONTROLLER_BUTTON_Y)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_Y:      return (checkKey(SDL_SCANCODE_V) || checkPad(SDL_CONTROLLER_BUTTON_X)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_L:      return (checkKey(SDL_SCANCODE_Q) || checkPad(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_R:      return (checkKey(SDL_SCANCODE_E) || checkPad(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_START:  return (checkKey(SDL_SCANCODE_RETURN) || checkPad(SDL_CONTROLLER_BUTTON_START)) ? 1 : 0;
-        case RETRO_DEVICE_ID_JOYPAD_SELECT: return (checkKey(SDL_SCANCODE_RSHIFT) || checkKey(SDL_SCANCODE_BACKSPACE) || checkPad(SDL_CONTROLLER_BUTTON_BACK)) ? 1 : 0;
-        default: return 0;
+    for (size_t i = 0; i < kRetroButtonCount; ++i) {
+        const RetroButton btn = static_cast<RetroButton>(i);
+        if (InputBindings::toLibretroJoypadId(btn) == id) {
+            return config_.controls.isDigitalPressed(btn, keys, controller_) ? 1 : 0;
+        }
     }
+    return 0;
 }
 
 void App::launchGame(const std::filesystem::path& romPath) {
     lastError_.clear();
     const SystemInfo* sys = detectSystemForExtension(romPath);
     if (!sys) {
-        lastError_ = "Extensao nao reconhecida para SNES/GBA/PS2/3DS: " + romPath.extension().string();
+        lastError_ = "Extensao nao reconhecida para SNES/GBA/PS2/3DS/Wii: " + romPath.extension().string();
         appendLog(lastError_);
         ra_.pushToast("Erro ao abrir ROM", lastError_, 4.5, true);
         return;
@@ -1080,8 +1138,8 @@ void App::renderSidebar(float width, float height) {
     ImGui::PopFont();
     y += 24.0f;
 
-    constexpr float sysRowH = 46.0f;
-    constexpr float navRowH = 32.0f;
+    constexpr float sysRowH = 44.0f;
+    constexpr float navRowH = 30.0f;
 
     for (const auto& sys : getSupportedSystems()) {
         const bool isSelected = (activeTab_ == 0 && filterSystem_ == sys.id && !showAllGames_);
@@ -1104,13 +1162,13 @@ void App::renderSidebar(float width, float height) {
         drawSystemIcon(railDraw, sys.id, ImVec2(rowMin.x + 34.0f, rowMin.y + sysRowH * 0.5f), 19.0f, iconCol);
 
         ImGui::PushFont(fontBodyBold_);
-        railDraw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 8.0f),
+        railDraw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 6.0f),
                           toU32(isSelected ? accent : text), sys.shortName.c_str());
         ImGui::PopFont();
 
         ImGui::PushFont(fontSmall_);
         const bool coreOk = !findCoreBinary(sys, config_.coresDir).empty();
-        railDraw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 26.0f),
+        railDraw->AddText(ImVec2(rowMin.x + 56.0f, rowMin.y + 24.0f),
                           toU32(coreOk ? hexToColor(config_.colorSuccess, 0.85f) : muted),
                           sys.displayName.c_str());
         ImGui::PopFont();
@@ -1121,15 +1179,15 @@ void App::renderSidebar(float width, float height) {
             showAllGames_ = false;
             selectedGameIdx_ = 0;
         }
-        y += 48.0f;
+        y += 45.0f;
     }
 
-    y += 10.0f;
+    y += 8.0f;
     ImGui::SetCursorPos(ImVec2(0.0f, y));
     const ImVec2 divPos = ImGui::GetCursorScreenPos();
     railDraw->AddLine(ImVec2(divPos.x + 22.0f, divPos.y), ImVec2(divPos.x + width - 22.0f, divPos.y),
                       toU32(accent, 0.16f), 1.0f);
-    y += 14.0f;
+    y += 12.0f;
 
     auto navLink = [&](const char* label, int tabIdx, bool allGamesFlag = false) {
         const bool isActive = (tabIdx == 0) ? (activeTab_ == 0 && showAllGames_ == allGamesFlag && filterSystem_ == SystemId::Unknown) : (activeTab_ == tabIdx);
@@ -1151,10 +1209,10 @@ void App::renderSidebar(float width, float height) {
             railDraw->AddRectFilled(rowMin, ImVec2(rowMin.x + 3.0f, rowMax.y), toU32(accent, 0.90f));
         }
         ImGui::PushFont(fontSmall_);
-        railDraw->AddText(ImVec2(rowMin.x + 26.0f, rowMin.y + 9.0f),
+        railDraw->AddText(ImVec2(rowMin.x + 26.0f, rowMin.y + 8.0f),
                           toU32(isActive ? accent : text, isActive ? 1.0f : 0.80f), label);
         ImGui::PopFont();
-        y += 34.0f;
+        y += 32.0f;
     };
 
     navLink("TODOS OS JOGOS", 0, true);
@@ -1224,7 +1282,7 @@ void App::renderAllGamesView() {
     }
     ImGui::Spacing();
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 130.0f);
-    ImGui::InputTextWithHint("##customrom", "Abrir ROM diretamente (.sfc, .gba, .iso, .chd, .3ds, ...)", customRomBuf_, sizeof(customRomBuf_));
+    ImGui::InputTextWithHint("##customrom", "Abrir ROM diretamente (.sfc, .gba, .iso, .chd, .3ds, .wbfs, .rvz, ...)", customRomBuf_, sizeof(customRomBuf_));
     ImGui::SameLine();
     if (ImGui::Button("Abrir ROM", ImVec2(120, 0)) && customRomBuf_[0] != '\0') {
         launchGame(std::filesystem::path(customRomBuf_));
@@ -1772,7 +1830,7 @@ void App::renderRetroAchievementsTab() {
     } else if (activeSystem_ && !activeSystem_->raOfficiallyActive) {
         ImGui::TextColored(warning, "%s", activeSystem_->raStatusNote.c_str());
     } else {
-        ImGui::TextDisabled("Carregue um jogo de SNES, GBA ou PS2 conectado ao RA para acompanhar o anel de progresso e as conquistas.");
+        ImGui::TextDisabled("Carregue um jogo de SNES, GBA, PS2 ou Wii conectado ao RA para acompanhar o anel de progresso e as conquistas.");
     }
 
     ImGui::EndChild();
@@ -2104,6 +2162,15 @@ void App::renderSettingsTab() {
             config_.n3dsResolution = n3dsIdx + 1;
         }
 
+        constexpr const char* kWiiEfbLabels[] = {
+            "1x (Nativo)", "2x (720p)", "3x (1080p)"
+        };
+        int wiiIdx = std::clamp(config_.wiiEfbScale - 1, 0, 2);
+        ImGui::SetNextItemWidth(220.0f);
+        if (ImGui::Combo("Resolucao EFB Wii", &wiiIdx, kWiiEfbLabels, 3)) {
+            config_.wiiEfbScale = wiiIdx + 1;
+        }
+
         constexpr int kAnisoValues[] = {0, 2, 4, 8, 16};
         constexpr const char* kAnisoLabels[] = {"Off (0x)", "2x", "4x", "8x", "16x"};
         int anisoIdx = 3; // default 8x
@@ -2131,6 +2198,7 @@ void App::renderSettingsTab() {
         ImGui::TextDisabled("Dicas 137PC (i7-3770 + GTX 1060 5GB):");
         ImGui::BulletText("PS2: 3x (1080p) + MTVU ativo mantem 60 FPS.");
         ImGui::BulletText("3DS: 3x (720p) ou 4x (1080p) sem queda.");
+        ImGui::BulletText("Wii: 2x (720p) ou 3x (1080p) com Ubershaders async.");
         ImGui::BulletText("SNES/GBA: VSync + Bilinear suave.");
         ImGui::EndTable();
     }
@@ -2143,6 +2211,7 @@ void App::renderSettingsTab() {
         config_.systemDir = systemDirBuf_;
         config_.savesDir = savesDirBuf_;
         config_.raHost = raHostBuf_;
+        config_.controls.stickDeadzone = std::clamp(config_.controls.stickDeadzone, 0.05f, 0.45f);
         host_.setDirectories(config_.systemDir, config_.savesDir);
         ra_.setHost(config_.raHost);
         SDL_GL_SetSwapInterval(config_.vsyncEnabled ? 1 : 0);
@@ -2156,11 +2225,142 @@ void App::renderSettingsTab() {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
-    ImGui::TextColored(accent, "Atalhos & Controles:");
+
+    ImGui::PushFont(fontBrand_);
+    ImGui::TextColored(accent, "CONTROLES (TECLADO & GAMEPAD)");
+    ImGui::PopFont();
+    ImGui::TextDisabled("Clique em uma tecla ou botao para remapear. Pressione Esc para cancelar a captura.");
+    ImGui::Spacing();
+
+    if (connectedControllers_.empty()) {
+        ImGui::TextDisabled("Gamepad: nenhum controle conectado (conecte um Xbox, PlayStation ou 8BitDo via USB/Bluetooth).");
+    } else {
+        const ImVec4 success = hexToColor(config_.colorSuccess);
+        int selectedSlot = config_.controls.preferredControllerIndex;
+        if (selectedSlot < 0 || selectedSlot >= static_cast<int>(connectedControllers_.size())) {
+            selectedSlot = 0;
+        }
+        ImGui::TextColored(success, "Gamepad conectado (%zu): %s",
+                           connectedControllers_.size(),
+                           connectedControllers_[static_cast<size_t>(selectedSlot)].name.c_str());
+
+        ImGui::SetNextItemWidth(360.0f);
+        const char* preview = connectedControllers_[static_cast<size_t>(selectedSlot)].name.c_str();
+        if (ImGui::BeginCombo("Controle Preferido", preview)) {
+            for (size_t i = 0; i < connectedControllers_.size(); ++i) {
+                const bool isSel = (static_cast<int>(i) == selectedSlot);
+                if (ImGui::Selectable(connectedControllers_[i].name.c_str(), isSel)) {
+                    config_.controls.preferredControllerIndex = static_cast<int>(i);
+                    updateController(false);
+                }
+                if (isSel) {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+
+    ImGui::Checkbox("Analogico esquerdo controla D-Pad", &config_.controls.leftStickToDpad);
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::SliderFloat("Deadzone do Analogico", &config_.controls.stickDeadzone, 0.05f, 0.45f, "%.2f")) {
+        config_.controls.stickDeadzone = std::clamp(config_.controls.stickDeadzone, 0.05f, 0.45f);
+    }
+
+    ImGui::Spacing();
+    if (ImGui::BeginTable("controls_remap_table", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) {
+        ImGui::TableSetupColumn("Acao", ImGuiTableColumnFlags_WidthFixed, 170.0f);
+        ImGui::TableSetupColumn("Teclado", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("Gamepad", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableHeadersRow();
+
+        for (size_t i = 0; i < kRetroButtonCount; ++i) {
+            const RetroButton btn = static_cast<RetroButton>(i);
+            ImGui::TableNextRow(0, 32.0f);
+
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextUnformatted(InputBindings::buttonLabelPtBr(btn));
+
+            ImGui::TableSetColumnIndex(1);
+            ImGui::PushID(static_cast<int>(i * 2));
+            const bool isCapKey = capturingKeyboard_ && captureButtonIdx_ == i;
+            const std::string keyLbl = isCapKey
+                ? "Pressione tecla..."
+                : InputBindings::scancodeLabel(config_.controls.keyScancodes[i]);
+            if (isCapKey) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(accent.x, accent.y, accent.z, 0.45f));
+                ImGui::PushStyleColor(ImGuiCol_Border, accent);
+            }
+            if (ImGui::Button(keyLbl.c_str(), ImVec2(-1, 26.0f))) {
+                if (isCapKey) {
+                    capturingKeyboard_ = false;
+                } else {
+                    capturingKeyboard_ = true;
+                    capturingGamepad_ = false;
+                    captureButtonIdx_ = i;
+                }
+            }
+            if (isCapKey) {
+                ImGui::PopStyleColor(2);
+            }
+            ImGui::PopID();
+
+            ImGui::TableSetColumnIndex(2);
+            ImGui::PushID(static_cast<int>(i * 2 + 1));
+            const bool isCapPad = capturingGamepad_ && captureButtonIdx_ == i;
+            const std::string padLbl = isCapPad
+                ? "Pressione botao..."
+                : InputBindings::padBindingLabel(config_.controls.padButtons[i]);
+            if (isCapPad) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(accent.x, accent.y, accent.z, 0.45f));
+                ImGui::PushStyleColor(ImGuiCol_Border, accent);
+            }
+            if (ImGui::Button(padLbl.c_str(), ImVec2(-1, 26.0f))) {
+                if (isCapPad) {
+                    capturingGamepad_ = false;
+                } else {
+                    capturingGamepad_ = true;
+                    capturingKeyboard_ = false;
+                    captureButtonIdx_ = i;
+                }
+            }
+            if (isCapPad) {
+                ImGui::PopStyleColor(2);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Button("Restaurar Teclado", ImVec2(170, 34))) {
+        config_.controls.resetKeyboardDefaults();
+        capturingKeyboard_ = false;
+        ra_.pushToast("Teclado restaurado", "Mapeamento padrao aplicado.", 2.5, false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restaurar Gamepad", ImVec2(170, 34))) {
+        config_.controls.resetGamepadDefaults();
+        capturingGamepad_ = false;
+        ra_.pushToast("Gamepad restaurado", "Mapeamento padrao aplicado.", 2.5, false);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Salvar Controles", ImVec2(170, 34))) {
+        config_.controls.stickDeadzone = std::clamp(config_.controls.stickDeadzone, 0.05f, 0.45f);
+        config_.save(configPath_);
+        capturingKeyboard_ = false;
+        capturingGamepad_ = false;
+        ra_.pushToast("Controles salvos", configPath_.filename().string(), 3.0, false);
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ImGui::TextColored(accent, "Atalhos & Dicas:");
     ImGui::BulletText("Capas personalizadas: coloque imagens .png/.jpg em covers/<nome_da_rom>.png");
     ImGui::BulletText("F1 ou Esc: abrir/fechar menu   |   F2: reiniciar jogo   |   F11: tela cheia");
-    ImGui::BulletText("Teclado: Setas/WASD = D-Pad | Z=B | X=A | C=X | V=Y | Q=L | E=R | Enter=Start | Backspace=Select");
-    ImGui::BulletText("Gamepad SDL: mapeamento automatico (Xbox / PlayStation / 8BitDo)");
+    ImGui::BulletText("Padrao teclado: Setas = D-Pad | Z=B | X=A | C=X | V=Y | Q=L | E=R | 1=L2 | 3=R2 | F=L3 | G=R3 | Enter=Start | Backspace=Select");
+    ImGui::BulletText("Gamepad SDL: mapeamento automatico (Xbox / PlayStation / 8BitDo) com remapeamento acima");
 
     ImGui::Spacing();
     ImGui::EndChild();
@@ -2626,7 +2826,33 @@ int App::run() {
             if (event.type == SDL_QUIT) {
                 running_ = false;
             } else if (event.type == SDL_CONTROLLERDEVICEADDED || event.type == SDL_CONTROLLERDEVICEREMOVED) {
-                updateController();
+                updateController(true);
+            } else if (capturingKeyboard_) {
+                if (event.type == SDL_KEYDOWN && !event.key.repeat) {
+                    if (event.key.keysym.sym == SDLK_ESCAPE) {
+                        capturingKeyboard_ = false;
+                    } else if (captureButtonIdx_ < kRetroButtonCount) {
+                        config_.controls.keyScancodes[captureButtonIdx_] = static_cast<int>(event.key.keysym.scancode);
+                        capturingKeyboard_ = false;
+                    }
+                }
+            } else if (capturingGamepad_) {
+                if (event.type == SDL_KEYDOWN && !event.key.repeat) {
+                    if (event.key.keysym.sym == SDLK_ESCAPE) {
+                        capturingGamepad_ = false;
+                    }
+                } else if (event.type == SDL_CONTROLLERBUTTONDOWN && captureButtonIdx_ < kRetroButtonCount) {
+                    config_.controls.padButtons[captureButtonIdx_] = static_cast<int>(event.cbutton.button);
+                    capturingGamepad_ = false;
+                } else if (event.type == SDL_CONTROLLERAXISMOTION && captureButtonIdx_ < kRetroButtonCount) {
+                    if (event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT && event.caxis.value > 16000) {
+                        config_.controls.padButtons[captureButtonIdx_] = kPadBindTriggerLeft;
+                        capturingGamepad_ = false;
+                    } else if (event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT && event.caxis.value > 16000) {
+                        config_.controls.padButtons[captureButtonIdx_] = kPadBindTriggerRight;
+                        capturingGamepad_ = false;
+                    }
+                }
             } else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
                 const SDL_Keycode key = event.key.keysym.sym;
                 if (key == SDLK_F1 || (key == SDLK_ESCAPE && host_.isGameLoaded())) {

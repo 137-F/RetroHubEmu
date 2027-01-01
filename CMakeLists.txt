@@ -59,6 +59,7 @@ add_executable(RetroHubEmu
     src/main.cpp
     src/systems.cpp
     src/config.cpp
+    src/input_config.cpp
     src/libretro_host.cpp
     src/ra_client.cpp
     src/core_downloader.cpp

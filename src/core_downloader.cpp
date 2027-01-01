@@ -121,6 +121,7 @@ std::string CoreDownloader::preferredCoreName(SystemId id) {
         case SystemId::GBA:  return "mgba_libretro";
         case SystemId::PS2:  return "pcsx2_libretro";
         case SystemId::N3DS: return "azahar_libretro";
+        case SystemId::Wii:  return "dolphin_libretro";
         default:             return "";
     }
 }
@@ -499,8 +500,8 @@ void CoreDownloader::downloadAllMissingAsync(const std::filesystem::path& coresD
         }
         if (missing.empty()) {
             progress_.store(1.0f);
-            setStatus("Todos os 4 cores ja estao instalados!");
-            pushNotification("Cores completos", "SNES, GBA, PS2 e 3DS ja estao prontos.", false);
+            setStatus("Todos os 5 cores ja estao instalados!");
+            pushNotification("Cores completos", "SNES, GBA, PS2, 3DS e Wii ja estao prontos.", false);
             busy_.store(false);
             return;
         }

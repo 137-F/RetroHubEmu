@@ -1,5 +1,7 @@
 #pragma once
 
+#include "input_config.hpp"
+
 #include <filesystem>
 #include <string>
 
@@ -48,12 +50,16 @@ struct AppConfig {
     int perfProfile = 1;            // 0=Qualidade 1080p, 1=Equilibrado 137PC [default], 2=FPS Maximo
     int ps2Upscale = 3;             // 1=Nativo, 2=720p, 3=1080p, 4=1440p
     int n3dsResolution = 3;         // 1=Nativo, 2=480p, 3=720p, 4=1080p
+    int wiiEfbScale = 2;            // 1=Nativo, 2=720p, 3=1080p
     bool vsyncEnabled = true;
     bool bilinearFilter = true;
     bool showFpsOverlay = true;
     bool mtvuEnabled = true;
     int anisotropicLevel = 8;       // 0/2/4/8/16
     int audioBufferMs = 64;
+
+    // Input bindings & controller settings
+    InputBindings controls = InputBindings::makeDefault();
 
     void applyThemePreset(int presetIndex);
     void applyPerfProfile(int profileIndex);

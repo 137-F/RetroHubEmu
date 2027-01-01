@@ -124,6 +124,7 @@ void AppConfig::applyPerfProfile(int profileIndex) {
         case 0: // Qualidade 1080p (GTX 1060 5GB headroom)
             ps2Upscale = 4;            // 1440p supersampled
             n3dsResolution = 4;        // 1080p
+            wiiEfbScale = 3;           // 1080p
             vsyncEnabled = true;
             bilinearFilter = true;
             showFpsOverlay = true;
@@ -134,6 +135,7 @@ void AppConfig::applyPerfProfile(int profileIndex) {
         case 2: // FPS Maximo (CPU-bound scenes on i7-3770)
             ps2Upscale = 2;            // 720p
             n3dsResolution = 2;        // 480p
+            wiiEfbScale = 1;           // Nativo
             vsyncEnabled = false;
             bilinearFilter = false;
             showFpsOverlay = true;
@@ -145,6 +147,7 @@ void AppConfig::applyPerfProfile(int profileIndex) {
         default:
             ps2Upscale = 3;            // 1080p
             n3dsResolution = 3;        // 720p
+            wiiEfbScale = 2;           // 720p
             vsyncEnabled = true;
             bilinearFilter = true;
             showFpsOverlay = true;
@@ -213,12 +216,35 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "perf_profile") cfg.perfProfile = parseInt(value, cfg.perfProfile, 0, 2);
         else if (key == "ps2_upscale") cfg.ps2Upscale = parseInt(value, cfg.ps2Upscale, 1, 4);
         else if (key == "n3ds_resolution") cfg.n3dsResolution = parseInt(value, cfg.n3dsResolution, 1, 4);
+        else if (key == "wii_efb_scale") cfg.wiiEfbScale = parseInt(value, cfg.wiiEfbScale, 1, 3);
         else if (key == "vsync_enabled") cfg.vsyncEnabled = parseBool(value, cfg.vsyncEnabled);
         else if (key == "bilinear_filter") cfg.bilinearFilter = parseBool(value, cfg.bilinearFilter);
         else if (key == "show_fps_overlay") cfg.showFpsOverlay = parseBool(value, cfg.showFpsOverlay);
         else if (key == "mtvu_enabled") cfg.mtvuEnabled = parseBool(value, cfg.mtvuEnabled);
         else if (key == "anisotropic_level") cfg.anisotropicLevel = parseInt(value, cfg.anisotropicLevel, 0, 16);
         else if (key == "audio_buffer_ms") cfg.audioBufferMs = parseInt(value, cfg.audioBufferMs, 16, 256);
+        else if (key == "left_stick_to_dpad") cfg.controls.leftStickToDpad = parseBool(value, cfg.controls.leftStickToDpad);
+        else if (key == "stick_deadzone") cfg.controls.stickDeadzone = parseFloat(value, cfg.controls.stickDeadzone, 0.05f, 0.45f);
+        else if (key == "preferred_controller_index") cfg.controls.preferredControllerIndex = parseInt(value, cfg.controls.preferredControllerIndex, 0, 15);
+        else if (key.rfind("key_", 0) == 0) {
+            const std::string btnName = key.substr(4);
+            for (size_t i = 0; i < kRetroButtonCount; ++i) {
+                const auto btn = static_cast<RetroButton>(i);
+                if (btnName == InputBindings::buttonKeyName(btn)) {
+                    cfg.controls.keyScancodes[i] = InputBindings::scancodeFromIni(value, cfg.controls.keyScancodes[i]);
+                    break;
+                }
+            }
+        } else if (key.rfind("pad_", 0) == 0) {
+            const std::string btnName = key.substr(4);
+            for (size_t i = 0; i < kRetroButtonCount; ++i) {
+                const auto btn = static_cast<RetroButton>(i);
+                if (btnName == InputBindings::buttonKeyName(btn)) {
+                    cfg.controls.padButtons[i] = InputBindings::padBindingFromIni(value, cfg.controls.padButtons[i]);
+                    break;
+                }
+            }
+        }
     }
     return cfg;
 }
@@ -271,12 +297,27 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "perf_profile = " << perfProfile << "\n";
     out << "ps2_upscale = " << ps2Upscale << "\n";
     out << "n3ds_resolution = " << n3dsResolution << "\n";
+    out << "wii_efb_scale = " << wiiEfbScale << "\n";
     out << "vsync_enabled = " << (vsyncEnabled ? "true" : "false") << "\n";
     out << "bilinear_filter = " << (bilinearFilter ? "true" : "false") << "\n";
     out << "show_fps_overlay = " << (showFpsOverlay ? "true" : "false") << "\n";
     out << "mtvu_enabled = " << (mtvuEnabled ? "true" : "false") << "\n";
     out << "anisotropic_level = " << anisotropicLevel << "\n";
-    out << "audio_buffer_ms = " << audioBufferMs << "\n";
+    out << "audio_buffer_ms = " << audioBufferMs << "\n\n";
+    out << "[Controls]\n";
+    out << "left_stick_to_dpad = " << (controls.leftStickToDpad ? "true" : "false") << "\n";
+    out << "stick_deadzone = " << std::clamp(controls.stickDeadzone, 0.05f, 0.45f) << "\n";
+    out << "preferred_controller_index = " << controls.preferredControllerIndex << "\n";
+    for (size_t i = 0; i < kRetroButtonCount; ++i) {
+        const auto btn = static_cast<RetroButton>(i);
+        out << "key_" << InputBindings::buttonKeyName(btn) << " = "
+            << InputBindings::scancodeToIni(controls.keyScancodes[i]) << "\n";
+    }
+    for (size_t i = 0; i < kRetroButtonCount; ++i) {
+        const auto btn = static_cast<RetroButton>(i);
+        out << "pad_" << InputBindings::buttonKeyName(btn) << " = "
+            << InputBindings::padBindingToIni(controls.padButtons[i]) << "\n";
+    }
     return out.good();
 }
 

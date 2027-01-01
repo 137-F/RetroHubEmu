@@ -32,7 +32,7 @@ jobs:
       - name: Package RetroHubEmu-Windows
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/cores, dist/system, dist/saves, dist/covers, dist/roms/snes, dist/roms/gba, dist/roms/ps2, dist/roms/3ds | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/cores, dist/system, dist/saves, dist/covers, dist/roms/snes, dist/roms/gba, dist/roms/ps2, dist/roms/3ds, dist/roms/wii | Out-Null
           Copy-Item build-win/Release/RetroHubEmu.exe dist/ -Force
           Get-ChildItem build-win/Release/*.dll -ErrorAction SilentlyContinue | Copy-Item -Destination dist/ -Force
           Copy-Item assets dist/assets -Recurse -Force
@@ -43,7 +43,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $baseUrl = "https://buildbot.libretro.com/nightly/windows/x86_64/latest"
-          $cores = @("snes9x_libretro", "mgba_libretro", "pcsx2_libretro", "azahar_libretro")
+          $cores = @("snes9x_libretro", "mgba_libretro", "pcsx2_libretro", "azahar_libretro", "dolphin_libretro")
           foreach ($core in $cores) {
             $zipPath = Join-Path "dist/cores" "$core.dll.zip"
             $dllPath = Join-Path "dist/cores" "$core.dll"

@@ -34,15 +34,15 @@ Write-Host "Compilando RetroHubEmu.exe (Release)..." -ForegroundColor Yellow
 cmake --build build-win --config Release
 
 Write-Host "Empacotando saida em dist-win\..." -ForegroundColor Yellow
-New-Item -ItemType Directory -Force -Path "dist-win", "dist-win\cores", "dist-win\system", "dist-win\saves", "dist-win\covers", "dist-win\roms\snes", "dist-win\roms\gba", "dist-win\roms\ps2", "dist-win\roms\3ds" | Out-Null
+New-Item -ItemType Directory -Force -Path "dist-win", "dist-win\cores", "dist-win\system", "dist-win\saves", "dist-win\covers", "dist-win\roms\snes", "dist-win\roms\gba", "dist-win\roms\ps2", "dist-win\roms\3ds", "dist-win\roms\wii" | Out-Null
 Copy-Item "build-win\Release\RetroHubEmu.exe" "dist-win\" -Force
 Get-ChildItem "build-win\Release\*.dll" -ErrorAction SilentlyContinue | Copy-Item -Destination "dist-win\" -Force
 Copy-Item "assets" "dist-win\assets" -Recurse -Force
 Copy-Item "README.md" "dist-win\" -Force
 
-Write-Host "Baixando cores libretro (SNES, GBA, PS2, 3DS) para dist-win\cores\..." -ForegroundColor Yellow
+Write-Host "Baixando cores libretro (SNES, GBA, PS2, 3DS, Wii) para dist-win\cores\..." -ForegroundColor Yellow
 $baseUrl = "https://buildbot.libretro.com/nightly/windows/x86_64/latest"
-$cores = @("snes9x_libretro", "mgba_libretro", "pcsx2_libretro", "azahar_libretro")
+$cores = @("snes9x_libretro", "mgba_libretro", "pcsx2_libretro", "azahar_libretro", "dolphin_libretro")
 foreach ($core in $cores) {
     $dllPath = Join-Path "dist-win\cores" "$core.dll"
     if (Test-Path -LiteralPath $dllPath) {

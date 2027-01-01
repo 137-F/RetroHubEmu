@@ -75,6 +75,20 @@ const std::vector<SystemInfo> kSystems = {
         "Arquivos de sistema/chaves AES (se exigidos pelo jogo) em system/Azahar/ ou system/Citra/.",
         true,
     },
+    {
+        SystemId::Wii,
+        "Wii",
+        "Nintendo Wii",
+        "wii",
+        RC_SYSTEM_WII,
+        true,
+        "RetroAchievements ativo para Wii (ISO/RVZ recomendados). Nota: o RA suporta oficialmente o Dolphin standalone; no core dolphin_libretro pode haver diferencas.",
+        {".wbfs", ".rvz", ".gcz", ".wia", ".ciso", ".iso", ".dol", ".elf", ".wad", ".m3u"},
+        {"dolphin_libretro"},
+        false,
+        "Opcional: coloque a pasta Sys do Dolphin em system/dolphin-emu/Sys/ para recursos extras.",
+        true,
+    },
 };
 
 } // namespace
@@ -98,7 +112,7 @@ const SystemInfo* detectSystemForExtension(const std::filesystem::path& romPath)
         return nullptr;
     }
 
-    // Disambiguate using parent directory name first (useful for .zip / .bin)
+    // Disambiguate using parent directory name first (useful for .zip / .bin / .iso / .elf)
     std::filesystem::path cur = romPath.parent_path();
     for (int depth = 0; depth < 4 && !cur.empty(); ++depth) {
         const std::string dirName = toLower(cur.filename().string());

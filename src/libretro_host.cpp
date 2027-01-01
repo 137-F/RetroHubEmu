@@ -164,6 +164,18 @@ void LibretroHost::applyHardwareProfileOptions(const AppConfig& cfg) {
         setCoreOption(p + "is_new_3ds", "New 3DS");
         setCoreOption(p + "texture_filter", "none");
     }
+
+    // Dolphin (Wii)
+    const int wiiEfbScale = std::clamp(cfg.wiiEfbScale, 1, 3);
+    const std::string wiiEfbScaleStr =
+        (wiiEfbScale == 1) ? "1x (640x528)" :
+        (wiiEfbScale == 2) ? "2x (1280x1056)" : "3x (1920x1584)";
+    setCoreOption("dolphin_renderer", "Hardware");
+    setCoreOption("dolphin_efb_scale", wiiEfbScaleStr);
+    setCoreOption("dolphin_shader_compilation_mode", "asynchronous_ubershaders");
+    setCoreOption("dolphin_cpu_thread", "enabled");
+    setCoreOption("dolphin_fastmem", "enabled");
+    setCoreOption("dolphin_anisotropic_filtering", anisoStr);
 }
 
 void LibretroHost::log(const std::string& line) {

@@ -3,6 +3,7 @@
 #include "config.hpp"
 #include "core_downloader.hpp"
 #include "game_stats.hpp"
+#include "input_config.hpp"
 #include "libretro_host.hpp"
 #include "ra_client.hpp"
 #include "systems.hpp"
@@ -29,6 +30,11 @@ struct CoverTexture {
     bool attempted = false;
 };
 
+struct ConnectedController {
+    int deviceIndex = -1;
+    std::string name;
+};
+
 class App {
 public:
     App(const std::filesystem::path& configPath, const std::filesystem::path& initialRom);
@@ -48,7 +54,7 @@ private:
     void closeAudio();
     void handleAudioSamples(const int16_t* data, size_t frames);
     int16_t pollInputState(unsigned port, unsigned device, unsigned index, unsigned id);
-    void updateController();
+    void updateController(bool notifyToasts = true);
     void launchGame(const std::filesystem::path& romPath);
     void stopGame();
     void uploadVideoTexture();
@@ -84,6 +90,11 @@ private:
     SDL_AudioDeviceID audioDevice_ = 0;
     double currentSampleRate_ = 0.0;
     SDL_GameController* controller_ = nullptr;
+    int activeControllerDeviceIndex_ = -1;
+    std::vector<ConnectedController> connectedControllers_;
+    bool capturingKeyboard_ = false;
+    bool capturingGamepad_ = false;
+    size_t captureButtonIdx_ = 0;
 
     GLuint videoTexture_ = 0;
     unsigned texWidth_ = 0;
