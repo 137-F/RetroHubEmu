@@ -32,7 +32,7 @@ jobs:
       - name: Package RetroHubEmu-Windows
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/cores, dist/system, dist/saves, dist/covers, dist/emulators/rpcs3, dist/emulators/eden/user/keys, dist/roms/snes, dist/roms/gba, dist/roms/ps2, dist/roms/3ds, dist/roms/ps3, dist/roms/switch | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/cores, dist/system, dist/saves, dist/covers, dist/roms/snes, dist/roms/gba, dist/roms/ps2, dist/roms/3ds | Out-Null
           Copy-Item build-win/Release/RetroHubEmu.exe dist/ -Force
           Get-ChildItem build-win/Release/*.dll -ErrorAction SilentlyContinue | Copy-Item -Destination dist/ -Force
           Copy-Item assets dist/assets -Recurse -Force
@@ -61,31 +61,6 @@ jobs:
           }
           Write-Host "Bundled cores in dist/cores:"
           Get-ChildItem "dist/cores" | Format-Table Name, Length -AutoSize
-
-      - name: Download and Bundle Eden (Nintendo Switch - amd64 MSVC)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $releases = Invoke-RestMethod -Uri "https://git.eden-emu.dev/api/v1/repos/eden-emu/eden/releases?limit=1" -Headers @{ "User-Agent" = "RetroHubEmu-CI/1.0" }
-          $asset = $releases[0].assets | Where-Object { $_.name -like "*amd64-msvc-standard.zip" } | Select-Object -First 1
-          if (-not $asset) {
-            throw "Eden amd64-msvc-standard.zip asset not found in latest release!"
-          }
-          Write-Host "Downloading $($asset.name) from $($asset.browser_download_url)..."
-          $zipPath = "dist/emulators/eden/eden.zip"
-          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -UserAgent "RetroHubEmu-CI/1.0"
-          Expand-Archive -LiteralPath $zipPath -DestinationPath "dist/emulators/eden" -Force
-          Remove-Item -LiteralPath $zipPath -Force
-          $edenExe = "dist/emulators/eden/eden.exe"
-          if (-not (Test-Path -LiteralPath $edenExe)) {
-            throw "Expected eden.exe not found after extraction!"
-          }
-          $size = (Get-Item -LiteralPath $edenExe).Length
-          if ($size -le 1048576) {
-            throw "eden.exe unexpectedly small ($size bytes)!"
-          }
-          Write-Host "Bundled Eden in dist/emulators/eden:"
-          Get-Item -LiteralPath $edenExe | Format-Table Name, Length -AutoSize
 
       - name: Upload Windows .exe Artifact
         uses: actions/upload-artifact@v4

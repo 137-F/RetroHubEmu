@@ -5,7 +5,6 @@
 #include "game_stats.hpp"
 #include "libretro_host.hpp"
 #include "ra_client.hpp"
-#include "rpcs3_config.hpp"
 #include "systems.hpp"
 
 #include <SDL.h>
@@ -74,7 +73,6 @@ private:
     void appendLog(const std::string& line);
     void saveConfigIfTokenChanged();
     std::string resolveGameTitle(const SystemInfo& sys, const std::filesystem::path& romPath) const;
-    std::filesystem::path resolveExternalEmulatorPath(const SystemInfo& sys) const;
 
     std::filesystem::path configPath_;
     std::filesystem::path initialRom_;
@@ -142,9 +140,6 @@ private:
     char coresDirBuf_[256] = {};
     char systemDirBuf_[256] = {};
     char savesDirBuf_[256] = {};
-    char emulatorsDirBuf_[256] = {};
-    char rpcs3PathBuf_[512] = {};
-    char switchPathBuf_[512] = {};
     char customIconPathBuf_[512] = {};
     std::string statsSelectedKey_;
     char statsNotesBuf_[512] = {};

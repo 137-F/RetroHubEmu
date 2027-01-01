@@ -18,11 +18,6 @@ struct AppConfig {
     std::string systemDir = "system";
     std::string savesDir = "saves";
     std::string coversDir = "covers";
-    std::string emulatorsDir = "emulators";
-    std::string rpcs3Path;
-    bool rpcs3NoGui = true;
-    std::string switchPath;
-    bool switchFullscreen = true;
 
     int windowWidth = 1280;
     int windowHeight = 760;
@@ -59,9 +54,6 @@ struct AppConfig {
     bool mtvuEnabled = true;
     int anisotropicLevel = 8;       // 0/2/4/8/16
     int audioBufferMs = 64;
-    int rpcs3ResScale = 150;        // 100=720p, 125=900p, 150=1080p, 200=1440p
-    int rpcs3SpuThreads = 2;
-    bool rpcs3AsyncShaders = true;
 
     void applyThemePreset(int presetIndex);
     void applyPerfProfile(int profileIndex);

@@ -29,8 +29,6 @@ public:
 
     static std::string buildCoreDownloadUrl(const std::string& coreBaseName);
     static std::string preferredCoreName(SystemId id);
-    static std::string rpcs3LatestApiUrl();
-    static std::string edenLatestApiUrl();
     static bool extractZipFile(const std::filesystem::path& zipPath,
                                const std::filesystem::path& destDir,
                                std::string& outError);
@@ -43,8 +41,6 @@ public:
 
     void downloadCoreAsync(const SystemInfo& sys, const std::filesystem::path& coresDir);
     void downloadAllMissingAsync(const std::filesystem::path& coresDir);
-    void downloadRpcs3Async(const std::filesystem::path& emulatorsDir);
-    void downloadEdenAsync(const std::filesystem::path& emulatorsDir);
 
     std::vector<DownloadNotification> takeNotifications();
 

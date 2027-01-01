@@ -130,9 +130,6 @@ void AppConfig::applyPerfProfile(int profileIndex) {
             mtvuEnabled = true;
             anisotropicLevel = 16;
             audioBufferMs = 64;
-            rpcs3ResScale = 150;       // 1080p
-            rpcs3SpuThreads = 2;       // Ideal for i7-3770 4C/8T
-            rpcs3AsyncShaders = true;
             break;
         case 2: // FPS Maximo (CPU-bound scenes on i7-3770)
             ps2Upscale = 2;            // 720p
@@ -143,9 +140,6 @@ void AppConfig::applyPerfProfile(int profileIndex) {
             mtvuEnabled = true;
             anisotropicLevel = 4;
             audioBufferMs = 48;
-            rpcs3ResScale = 100;       // 720p
-            rpcs3SpuThreads = 3;
-            rpcs3AsyncShaders = true;
             break;
         case 1: // Equilibrado 137PC (default)
         default:
@@ -157,9 +151,6 @@ void AppConfig::applyPerfProfile(int profileIndex) {
             mtvuEnabled = true;
             anisotropicLevel = 8;
             audioBufferMs = 64;
-            rpcs3ResScale = 150;       // 1080p
-            rpcs3SpuThreads = 2;
-            rpcs3AsyncShaders = true;
             break;
     }
 }
@@ -195,11 +186,6 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "system_dir" && !value.empty()) cfg.systemDir = value;
         else if (key == "saves_dir" && !value.empty()) cfg.savesDir = value;
         else if (key == "covers_dir" && !value.empty()) cfg.coversDir = value;
-        else if (key == "emulators_dir" && !value.empty()) cfg.emulatorsDir = value;
-        else if (key == "rpcs3_path") cfg.rpcs3Path = value;
-        else if (key == "rpcs3_no_gui") cfg.rpcs3NoGui = parseBool(value, cfg.rpcs3NoGui);
-        else if (key == "switch_path") cfg.switchPath = value;
-        else if (key == "switch_fullscreen") cfg.switchFullscreen = parseBool(value, cfg.switchFullscreen);
         else if (key == "audio_muted") cfg.audioMuted = parseBool(value, cfg.audioMuted);
         else if (key == "window_width") {
             try { cfg.windowWidth = std::stoi(value); } catch (...) {}
@@ -233,9 +219,6 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         else if (key == "mtvu_enabled") cfg.mtvuEnabled = parseBool(value, cfg.mtvuEnabled);
         else if (key == "anisotropic_level") cfg.anisotropicLevel = parseInt(value, cfg.anisotropicLevel, 0, 16);
         else if (key == "audio_buffer_ms") cfg.audioBufferMs = parseInt(value, cfg.audioBufferMs, 16, 256);
-        else if (key == "rpcs3_res_scale") cfg.rpcs3ResScale = parseInt(value, cfg.rpcs3ResScale, 50, 300);
-        else if (key == "rpcs3_spu_threads") cfg.rpcs3SpuThreads = parseInt(value, cfg.rpcs3SpuThreads, 1, 6);
-        else if (key == "rpcs3_async_shaders") cfg.rpcs3AsyncShaders = parseBool(value, cfg.rpcs3AsyncShaders);
     }
     return cfg;
 }
@@ -260,12 +243,7 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "cores_dir = " << coresDir << "\n";
     out << "system_dir = " << systemDir << "\n";
     out << "saves_dir = " << savesDir << "\n";
-    out << "covers_dir = " << coversDir << "\n";
-    out << "emulators_dir = " << emulatorsDir << "\n";
-    out << "rpcs3_path = " << rpcs3Path << "\n";
-    out << "rpcs3_no_gui = " << (rpcs3NoGui ? "true" : "false") << "\n";
-    out << "switch_path = " << switchPath << "\n";
-    out << "switch_fullscreen = " << (switchFullscreen ? "true" : "false") << "\n\n";
+    out << "covers_dir = " << coversDir << "\n\n";
     out << "[Window]\n";
     out << "window_width = " << windowWidth << "\n";
     out << "window_height = " << windowHeight << "\n";
@@ -299,9 +277,6 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "mtvu_enabled = " << (mtvuEnabled ? "true" : "false") << "\n";
     out << "anisotropic_level = " << anisotropicLevel << "\n";
     out << "audio_buffer_ms = " << audioBufferMs << "\n";
-    out << "rpcs3_res_scale = " << rpcs3ResScale << "\n";
-    out << "rpcs3_spu_threads = " << rpcs3SpuThreads << "\n";
-    out << "rpcs3_async_shaders = " << (rpcs3AsyncShaders ? "true" : "false") << "\n";
     return out.good();
 }
 

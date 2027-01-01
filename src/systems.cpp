@@ -32,7 +32,6 @@ const std::vector<SystemInfo> kSystems = {
         false,
         "",
         false,
-        false,
     },
     {
         SystemId::GBA,
@@ -46,7 +45,6 @@ const std::vector<SystemInfo> kSystems = {
         {"mgba_libretro", "vba_next_libretro", "vbam_libretro", "gpsp_libretro"},
         false,
         "BIOS opcional (gba_bios.bin em system/).",
-        false,
         false,
     },
     {
@@ -62,7 +60,6 @@ const std::vector<SystemInfo> kSystems = {
         true,
         "Coloque a BIOS do PS2 (ex.: scph39001.bin) em system/pcsx2/bios/ ou system/.",
         true,
-        false,
     },
     {
         SystemId::N3DS,
@@ -77,57 +74,8 @@ const std::vector<SystemInfo> kSystems = {
         false,
         "Arquivos de sistema/chaves AES (se exigidos pelo jogo) em system/Azahar/ ou system/Citra/.",
         true,
-        false,
-    },
-    {
-        SystemId::PS3,
-        "PS3",
-        "PlayStation 3",
-        "ps3",
-        0,
-        false,
-        "Launcher externo via RPCS3 (sem RetroAchievements; usa trofeus locais do PS3).",
-        {".iso", ".bin"},
-        {"rpcs3"},
-        true,
-        "Instale o firmware oficial PS3UPDAT.PUP dentro do RPCS3 (File -> Install Firmware).",
-        true,
-        true,
-    },
-    {
-        SystemId::Switch,
-        "Switch",
-        "Nintendo Switch",
-        "switch",
-        0,
-        false,
-        "Launcher externo via Eden / Ryubing (sem RetroAchievements). Requer prod.keys e firmware.",
-        {".nsp", ".xci", ".nca", ".nro", ".nsz", ".xcz"},
-        {"eden", "Ryujinx", "ryujinx", "sudachi", "citron", "yuzu"},
-        true,
-        "Coloque prod.keys em emulators/eden/user/keys/ e instale o firmware no Eden (Tools -> Install Firmware).",
-        true,
-        true,
     },
 };
-
-std::string derivePs3TitleFromEboot(const std::filesystem::path& ebootPath, const std::filesystem::path& sysDir) {
-    // Typical layout: roms/ps3/<Game Name>/PS3_GAME/USRDIR/EBOOT.BIN
-    const auto usrdir = ebootPath.parent_path();
-    if (toLower(usrdir.filename().string()) == "usrdir") {
-        const auto ps3game = usrdir.parent_path();
-        if (toLower(ps3game.filename().string()) == "ps3_game") {
-            const auto gameRoot = ps3game.parent_path();
-            if (!gameRoot.empty() && gameRoot != sysDir) {
-                return gameRoot.filename().string();
-            }
-        }
-    }
-    if (usrdir != sysDir) {
-        return usrdir.filename().string();
-    }
-    return ebootPath.stem().string();
-}
 
 } // namespace
 
@@ -146,15 +94,11 @@ const SystemInfo* findSystemInfo(SystemId id) {
 
 const SystemInfo* detectSystemForExtension(const std::filesystem::path& romPath) {
     const std::string ext = toLower(romPath.extension().string());
-    const std::string fileName = toLower(romPath.filename().string());
-    if (fileName == "eboot.bin") {
-        return findSystemInfo(SystemId::PS3);
-    }
     if (ext.empty()) {
         return nullptr;
     }
 
-    // Disambiguate using parent directory name first (useful for .zip / .bin / .iso)
+    // Disambiguate using parent directory name first (useful for .zip / .bin)
     std::filesystem::path cur = romPath.parent_path();
     for (int depth = 0; depth < 4 && !cur.empty(); ++depth) {
         const std::string dirName = toLower(cur.filename().string());
@@ -171,7 +115,6 @@ const SystemInfo* detectSystemForExtension(const std::filesystem::path& romPath)
     }
 
     for (const auto& sys : kSystems) {
-        if (sys.id == SystemId::PS3) continue; // .iso/.bin overlap with PS2/GBA
         for (const auto& allowed : sys.extensions) {
             if (ext == allowed && ext != ".zip" && ext != ".bin") {
                 return &sys;
@@ -181,7 +124,6 @@ const SystemInfo* detectSystemForExtension(const std::filesystem::path& romPath)
 
     // Fallback for .zip / .bin outside named folder
     for (const auto& sys : kSystems) {
-        if (sys.id == SystemId::PS3) continue;
         for (const auto& allowed : sys.extensions) {
             if (ext == allowed) {
                 return &sys;
@@ -201,18 +143,7 @@ std::string coreSharedLibExtension() {
 #endif
 }
 
-std::string executableExtension() {
-#if defined(_WIN32)
-    return ".exe";
-#else
-    return "";
-#endif
-}
-
 std::filesystem::path findCoreBinary(const SystemInfo& sys, const std::filesystem::path& coresDir) {
-    if (sys.isExternalLauncher) {
-        return {};
-    }
     const std::string ext = coreSharedLibExtension();
     std::error_code ec;
     if (!std::filesystem::exists(coresDir, ec)) {
@@ -227,36 +158,6 @@ std::filesystem::path findCoreBinary(const SystemInfo& sys, const std::filesyste
         const auto withLibPrefix = coresDir / ("lib" + candidate + ext);
         if (std::filesystem::is_regular_file(withLibPrefix, ec)) {
             return withLibPrefix;
-        }
-    }
-    return {};
-}
-
-std::filesystem::path findExternalEmulator(const SystemInfo& sys,
-                                           const std::string& configuredPath,
-                                           const std::filesystem::path& emulatorsDir) {
-    if (!sys.isExternalLauncher) {
-        return {};
-    }
-    std::error_code ec;
-    if (!configuredPath.empty()) {
-        const std::filesystem::path explicitPath(configuredPath);
-        if (std::filesystem::is_regular_file(explicitPath, ec)) {
-            return explicitPath;
-        }
-    }
-    const std::string ext = executableExtension();
-    for (const auto& candidate : sys.coreCandidates) {
-        const std::vector<std::filesystem::path> tries = {
-            emulatorsDir / candidate / (candidate + ext),
-            emulatorsDir / sys.romSubdir / (candidate + ext),
-            emulatorsDir / (candidate + ext),
-            std::filesystem::path(candidate) / (candidate + ext),
-        };
-        for (const auto& p : tries) {
-            if (std::filesystem::is_regular_file(p, ec)) {
-                return p;
-            }
         }
     }
     return {};
@@ -282,26 +183,6 @@ std::vector<GameEntry> scanRomLibrary(const std::filesystem::path& romsRoot, Sys
                 continue;
             }
             const std::string ext = toLower(item.path().extension().string());
-            const std::string fileName = toLower(item.path().filename().string());
-
-            if (sys.id == SystemId::PS3) {
-                if (fileName == "eboot.bin") {
-                    GameEntry entry;
-                    entry.system = sys.id;
-                    entry.romPath = item.path();
-                    entry.title = derivePs3TitleFromEboot(item.path(), sysDir);
-                    entry.sizeBytes = item.file_size(ec);
-                    entries.push_back(std::move(entry));
-                } else if (ext == ".iso") {
-                    GameEntry entry;
-                    entry.system = sys.id;
-                    entry.romPath = item.path();
-                    entry.title = item.path().stem().string();
-                    entry.sizeBytes = item.file_size(ec);
-                    entries.push_back(std::move(entry));
-                }
-                continue;
-            }
 
             bool matches = false;
             for (const auto& allowed : sys.extensions) {
