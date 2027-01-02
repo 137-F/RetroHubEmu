@@ -26,7 +26,9 @@ struct AppConfig {
     bool audioMuted = false;
 
     // Appearance & high customization (Default: Obsidiana & Ouro)
-    int themePreset = 0; // 0=Obsidiana&Ouro, 1=Esmeralda Imperial, 2=Safira&Cobre, 3=Ametista Real, 4=Rubi&Bronze, 5=Personalizado
+    int themePreset = 0; // 0..8 presets (5 and 8 are light), 9=Personalizado
+    int uiLayout = 0;    // 0=Editorial Classico, 1=Galeria Marfim, 2=Salao Cinema, 3=Atelier Suico
+    bool linkLayoutPalette = true;
     std::string colorBg = "#0b0b0d";
     std::string colorPanel = "#141418";
     std::string colorAccent = "#c8a96e";    // Champagne Gold

@@ -5,9 +5,11 @@
 #include "input_config.hpp"
 #include "ra_client.hpp"
 #include "systems.hpp"
+#include "ui_theme.hpp"
 
 #include <zlib.h>
 
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
@@ -162,8 +164,11 @@ int runSelfTest() {
         AppConfig cfg;
         cfg.raUsername = "tester";
         cfg.raHardcore = true;
-        cfg.applyThemePreset(2); // Safira & Cobre
-        cfg.colorAccent = "#d4a85a";
+        cfg.uiLayout = static_cast<int>(UiLayout::IvoryGallery);
+        cfg.linkLayoutPalette = false;
+        cfg.themePreset = 5;
+        cfg.applyThemePreset(5); // Marfim & Bronze (Claro)
+        cfg.colorAccent = "#8c6d3f";
         cfg.uiScale = 1.15f;
         cfg.uiRounding = 12.0f;
         cfg.applyPerfProfile(1); // Equilibrado 137PC
@@ -195,11 +200,12 @@ int runSelfTest() {
         cfg.controls.preferredControllerIndex = 2;
 
         const std::filesystem::path tmpCfg = "/tmp/retrohub_selftest.ini";
-        check(cfg.save(tmpCfg), "Salvar config.ini (com tema, cores, Performance e Controls)");
+        check(cfg.save(tmpCfg), "Salvar config.ini (com tema, layout, cores, Performance e Controls)");
         AppConfig loaded = AppConfig::load(tmpCfg);
         check(loaded.raUsername == "tester" && loaded.raHardcore, "Carregar config.ini (RA)");
-        check(loaded.themePreset == 2 && loaded.colorAccent == "#d4a85a" && loaded.uiScale > 1.1f,
-              "Carregar config.ini (tema, cor personalizada e escala)");
+        check(loaded.themePreset == 5 && loaded.colorAccent == "#8c6d3f" && loaded.uiScale > 1.1f &&
+                  loaded.uiLayout == static_cast<int>(UiLayout::IvoryGallery) && !loaded.linkLayoutPalette,
+              "Carregar config.ini (tema, uiLayout, linkLayoutPalette, cor e escala)");
         check(loaded.coversDir == "custom_covers" && loaded.customIconPath == "assets/icon/custom.png",
               "Carregar config.ini (coversDir e customIconPath)");
         check(loaded.perfProfile == 0 && loaded.ps2Upscale == 4 && loaded.n3dsResolution == 2 &&
@@ -214,6 +220,52 @@ int runSelfTest() {
                   loaded.controls.stickDeadzone > 0.31f && loaded.controls.stickDeadzone < 0.33f &&
                   loaded.controls.preferredControllerIndex == 2,
               "Carregar config.ini ([Controls] round-trip)");
+
+        // ThemeTokens light/dark calibration & preset round-trip (preset 8 = Alabastro & Safira)
+        AppConfig themeCfg;
+        themeCfg.applyThemePreset(8);
+        const std::filesystem::path tmpLightCfg = "/tmp/retrohub_light_selftest.ini";
+        check(themeCfg.save(tmpLightCfg), "Salvar config.ini (preset claro 8 Alabastro & Safira)");
+        const AppConfig loadedLight = AppConfig::load(tmpLightCfg);
+        std::filesystem::remove(tmpLightCfg);
+        check(loadedLight.themePreset == 8 && themePresetIsLight(8), "Carregar preset claro 8");
+
+        AppConfig light5;
+        light5.applyThemePreset(5);
+        const ThemeTokens tok5 = buildThemeTokens(light5);
+        const ThemeTokens tok8 = buildThemeTokens(loadedLight);
+        const float c5 = std::abs(relativeLuminance(tok5.accent) - relativeLuminance(tok5.onAccent));
+        const float c8 = std::abs(relativeLuminance(tok8.accent) - relativeLuminance(tok8.onAccent));
+        check(tok5.isLight && tok8.isLight && themePresetIsLight(5) && c5 > 0.20f && c8 > 0.20f,
+              "ThemeTokens claro (presets 5 e 8) com contraste valido para onAccent");
+
+        AppConfig dark0, dark6, dark7;
+        dark0.applyThemePreset(0);
+        dark6.applyThemePreset(6);
+        dark7.applyThemePreset(7);
+        const ThemeTokens tok0 = buildThemeTokens(dark0);
+        const ThemeTokens tok6 = buildThemeTokens(dark6);
+        const ThemeTokens tok7 = buildThemeTokens(dark7);
+        check(!tok0.isLight && !tok6.isLight && !tok7.isLight &&
+                  !themePresetIsLight(0) && !themePresetIsLight(6) && !themePresetIsLight(7),
+              "ThemeTokens escuro (presets 0, 6 e 7)");
+
+        const ImVec4 wiiLight = tok5.systemColor(SystemId::Wii);
+        const ImVec4 wiiDark = tok0.systemColor(SystemId::Wii);
+        const bool wiiDistinct = std::abs(wiiLight.x - wiiDark.x) + std::abs(wiiLight.y - wiiDark.y) +
+                                     std::abs(wiiLight.z - wiiDark.z) > 0.15f;
+        check(wiiDistinct && relativeLuminance(wiiLight) < relativeLuminance(wiiDark),
+              "systemColor(Wii) calibrado mais profundo no tema claro vs escuro");
+
+        check(!layoutUsesHorizontalNav(UiLayout::Editorial) &&
+                  defaultPresetForLayout(UiLayout::Editorial) == 0 &&
+                  layoutUsesHorizontalNav(UiLayout::IvoryGallery) &&
+                  defaultPresetForLayout(UiLayout::IvoryGallery) == 5 &&
+                  layoutUsesHorizontalNav(UiLayout::CinemaCarousel) &&
+                  defaultPresetForLayout(UiLayout::CinemaCarousel) == 6 &&
+                  !layoutUsesHorizontalNav(UiLayout::SwissAtelier) &&
+                  defaultPresetForLayout(UiLayout::SwissAtelier) == 7,
+              "Invariantes de layout (nav horizontal e paleta assinatura para os 4 designs)");
 
         InputBindings def = InputBindings::makeDefault();
         check(def.stickDeadzone >= 0.05f && def.stickDeadzone <= 0.45f &&

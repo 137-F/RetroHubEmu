@@ -7,6 +7,7 @@
 #include "libretro_host.hpp"
 #include "ra_client.hpp"
 #include "systems.hpp"
+#include "ui_theme.hpp"
 
 #include <SDL.h>
 #include <SDL_opengl.h>
@@ -61,8 +62,13 @@ private:
     void renderVideoBackground(int winW, int winH);
     void renderUi(int winW, int winH);
     void renderTopBar(float winW, float barH);
+    void renderHorizontalNavBar(float winW, float barH);
     void renderSidebar(float width, float height);
     void renderLibraryTab();
+    void renderIvoryGalleryLayout();
+    void renderCinemaCarouselLayout();
+    void renderSwissAtelierLayout();
+    void drawLayoutMiniPreview(ImDrawList* draw, UiLayout layout, ImVec2 pMin, ImVec2 pMax, bool selected) const;
     void renderAllGamesView();
     void renderRetroAchievementsTab();
     void renderCoresTab();
@@ -124,6 +130,7 @@ private:
     bool raLoginSynced_ = false;
     int activeTab_ = 0; // 0=Home/Biblioteca, 1=RA, 2=Cores, 3=Personalizar, 4=Config, 5=Log, 6=Estatisticas
     int selectedGameIdx_ = 0;
+    int carouselOffset_ = 0;
     SystemId filterSystem_ = SystemId::Unknown;
     const SystemInfo* activeSystem_ = nullptr;
     std::string activeGameTitle_;

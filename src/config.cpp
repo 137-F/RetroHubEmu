@@ -112,8 +112,48 @@ void AppConfig::applyThemePreset(int presetIndex) {
             colorWarning = "#e8a84f";
             colorDanger = "#f06565";
             break;
+        case 5: // Marfim & Bronze (Claro)
+            colorBg = "#f4f1ea";
+            colorPanel = "#ffffff";
+            colorAccent = "#8c6d3f";
+            colorSecondary = "#2f6b8a";
+            colorText = "#1f1d1a";
+            colorSuccess = "#237a57";
+            colorWarning = "#b8741e";
+            colorDanger = "#b83b4d";
+            break;
+        case 6: // Noite de Veludo & Platina
+            colorBg = "#0a0d14";
+            colorPanel = "#121723";
+            colorAccent = "#d6c4a0";
+            colorSecondary = "#6fa8dc";
+            colorText = "#f2f0eb";
+            colorSuccess = "#45c493";
+            colorWarning = "#e2a856";
+            colorDanger = "#df5b6e";
+            break;
+        case 7: // Grafite & Salvia
+            colorBg = "#101312";
+            colorPanel = "#181d1b";
+            colorAccent = "#8fb996";
+            colorSecondary = "#d4b46a";
+            colorText = "#ebeae4";
+            colorSuccess = "#4cc48a";
+            colorWarning = "#dba34b";
+            colorDanger = "#d95b66";
+            break;
+        case 8: // Alabastro & Safira (Claro)
+            colorBg = "#f5f7fa";
+            colorPanel = "#ffffff";
+            colorAccent = "#2b5b84";
+            colorSecondary = "#8c6d3f";
+            colorText = "#1a202c";
+            colorSuccess = "#227858";
+            colorWarning = "#b7741c";
+            colorDanger = "#b83b4d";
+            break;
         default:
-            themePreset = 5; // Personalizado
+            themePreset = 9; // Personalizado
             break;
     }
 }
@@ -195,7 +235,11 @@ AppConfig AppConfig::load(const std::filesystem::path& path) {
         } else if (key == "window_height") {
             try { cfg.windowHeight = std::stoi(value); } catch (...) {}
         } else if (key == "theme_preset") {
-            try { cfg.themePreset = std::clamp(std::stoi(value), 0, 5); } catch (...) {}
+            cfg.themePreset = parseInt(value, cfg.themePreset, 0, 9);
+        } else if (key == "ui_layout") {
+            cfg.uiLayout = parseInt(value, cfg.uiLayout, 0, 3);
+        } else if (key == "link_layout_palette") {
+            cfg.linkLayoutPalette = parseBool(value, cfg.linkLayoutPalette);
         } else if (key == "color_bg" && isValidHexColor(value)) cfg.colorBg = value;
         else if (key == "color_panel" && isValidHexColor(value)) cfg.colorPanel = value;
         else if (key == "color_accent" && isValidHexColor(value)) cfg.colorAccent = value;
@@ -276,6 +320,8 @@ bool AppConfig::save(const std::filesystem::path& path) const {
     out << "audio_muted = " << (audioMuted ? "true" : "false") << "\n\n";
     out << "[Appearance]\n";
     out << "theme_preset = " << themePreset << "\n";
+    out << "ui_layout = " << uiLayout << "\n";
+    out << "link_layout_palette = " << (linkLayoutPalette ? "true" : "false") << "\n";
     out << "color_bg = " << colorBg << "\n";
     out << "color_panel = " << colorPanel << "\n";
     out << "color_accent = " << colorAccent << "\n";

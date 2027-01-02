@@ -65,6 +65,8 @@ add_executable(RetroHubEmu
     src/core_downloader.cpp
     src/external_launcher.cpp
     src/game_stats.cpp
+    src/ui_theme.cpp
+    src/app_layouts.cpp
     src/app.cpp
 )
 
